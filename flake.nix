@@ -33,6 +33,12 @@
       };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
+      checks = nixpkgs.lib.genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ] (system: {
+        comin-activation = import ./lib/comin-package.nix {
+          inherit inputs;
+          pkgs = nixpkgs.legacyPackages.${system};
+        };
+      });
       # direnv loads this via .envrc; it points git at the tracked hooks in .githooks.
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShellNoCC {

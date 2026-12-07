@@ -55,6 +55,17 @@ let
   };
 in
 {
+  services.comin.package = import ../../lib/comin-package.nix { inherit inputs pkgs; };
+
+  # Older running comin agents require this executable before they can activate the
+  # fixed package above. User activation is already part of modern Darwin's activate.
+  # Only add it when upstream does not provide one, preserving legacy behavior.
+  system.systemBuilderCommands = ''
+    if [ ! -e "$out/activate-user" ]; then
+      ln -s ${pkgs.writeShellScript "activate-user-compat" "exit 0"} "$out/activate-user"
+    fi
+  '';
+
   environment.etc."comin/env".source = pkgs.buildEnv {
     name = "comin-env";
     paths = [

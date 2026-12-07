@@ -19,7 +19,13 @@ within a minute. Push to `testing-<hostname>` to try something on one machine fi
 `comin status` shows what each machine is running.
 
 Inputs are bumped weekly by CI (`.github/workflows/update-flake-lock.yml`), which commits to
-`main` only if every machine still evaluates.
+`main` only if every machine still evaluates and comin's Darwin activation tests pass.
+
+Darwin uses a local comin patch to support generations without the removed `activate-user`
+script. The tests run real activation subprocesses against temporary fake generations,
+including legacy activation and failure handling. A no-op `activate-user` compatibility
+script lets older running comin agents deploy the patched package. Keep that compatibility
+script until every Mac has upgraded; remove the patch once upstream handles its absence.
 
 Each machine needs its own read-only deploy key at `/etc/comin/deploy-key` (root, mode 600):
 `sudo install -d -m700 /etc/comin && sudo ssh-keygen -t ed25519 -N "" -C comin@$(hostname -s) -f /etc/comin/deploy-key && sudo cat /etc/comin/deploy-key.pub | gh repo deploy-key add - -R kothavade/nix-config -t comin@$(hostname -s)`

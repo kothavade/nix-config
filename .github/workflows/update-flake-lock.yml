@@ -1,4 +1,5 @@
-# Weekly input bump. Commits straight to main only if every machine's config still evaluates;
+# Weekly input bump. Commits straight to main only if every machine's config still evaluates
+# and comin's Darwin activation compatibility tests pass;
 # comin on each machine then builds and switches to it.
 name: update flake.lock
 
@@ -24,6 +25,9 @@ jobs:
           nix eval --raw .#darwinConfigurations.apollo.system.drvPath
           nix eval --raw .#darwinConfigurations.eos.system.drvPath
           nix eval --raw .#nixosConfigurations.eris.config.system.build.toplevel.drvPath
+
+      - name: Test comin activation compatibility
+        run: nix build .#checks.x86_64-linux.comin-activation --no-link -L
 
       - name: Commit and push
         run: |
