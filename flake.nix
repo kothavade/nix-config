@@ -50,7 +50,6 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     comin.url = "github:nlewo/comin";
     comin.inputs.nixpkgs.follows = "nixpkgs";
-    comin.inputs.treefmt-nix.follows = "llm-agents/treefmt-nix";
     agenix.url = "github:ryantm/agenix";
     agenix.inputs.nixpkgs.follows = "nixpkgs";
     # Not following nixpkgs: its binary cache only hits for its own pinned nixpkgs.
