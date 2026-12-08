@@ -108,7 +108,7 @@ for i in {1..20}; do
   sleep 1
 done
 [[ -z "$(pid_for "$legacy")" ]]
-"$docker" stop "$qbit" "$mouse"
+"$docker" stop --timeout 120 "$qbit" "$mouse"
 for c in "$qbit" "$mouse"; do
   [[ "$("$docker" inspect --format '{{.State.Running}} {{.State.OOMKilled}}' "$c")" == "false false" ]]
 done
@@ -141,7 +141,7 @@ fi
 # normal client's tracker announce. Mousehole's local health must also respond.
 for i in {1..24}; do
   if verify_native_network && /usr/bin/python3 "$tools/verify-seeds.py" compare "$snapshot" &&
-     /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:39842/health >/dev/null; then
+     /usr/bin/python3 "$tools/verify-mousehole.py"; then
     echo 'Paired native cutover verified. Original Docker volumes retained.'
     exit 0
   fi
