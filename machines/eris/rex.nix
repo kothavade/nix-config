@@ -30,11 +30,15 @@ in
   systemd.user.services.rex = {
     description = "Rex Personal Server";
     unitConfig.ConditionUser = user;
+    # With lingering, the user manager starts this target at boot.
+    wantedBy = [ "default.target" ];
     # Switching generations should not kill programs in open Rex terminals.
     restartIfChanged = false;
     serviceConfig = {
       Type = "notify";
       NotifyAccess = "main";
+      # When started eagerly, systemd still owns and hands over the private socket.
+      Sockets = "rex.socket";
       ExecStart = "${rex}/bin/rex server run --log-format text";
       Environment = [
         "GODEBUG="
