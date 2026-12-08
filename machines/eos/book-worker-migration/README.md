@@ -51,3 +51,11 @@ are acquired or registered.
    setting, and start the preserved Docker services with their original volumes.
    Do not delete Docker data, images, or the native staging copy in the cutover.
    Keep rollback until both services have held through a restart.
+
+For the owner-only Mousehole preflight, use `stage-mousehole.sh` with the
+built `/nix/store/.../bin/mousehole`. It requires an explicit `start` typed at the
+Mac, opens an authenticated localhost-only Web UI on port 15010, and records
+readiness only after the owner checks the dashboard and types `ready`. It
+never needs the existing MouseTrap credential and does not start any launchd
+service. Starting it does contact the external IP lookup, and entering a
+session can update that registration: do not run it just to smoke-test.
