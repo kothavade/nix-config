@@ -43,10 +43,19 @@ in
       "tailscaled-autoconnect.service"
       "podman-storyteller.service"
     ];
+    # The daemon can be active before it has loaded its tailnet state.
+    script = ''
+      for attempt in {1..12}; do
+        if ${pkgs.tailscale}/bin/tailscale serve --bg --https=443 http://127.0.0.1:8001; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    '';
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --https=443 http://127.0.0.1:8001";
       ExecStop = "${pkgs.tailscale}/bin/tailscale serve --https=443 off";
       Restart = "on-failure";
       RestartSec = "10s";
