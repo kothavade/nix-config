@@ -86,7 +86,7 @@ in
   services.comin.package = import ../../lib/comin-package.nix { inherit inputs pkgs; };
   services.comin.grpc.unix_socket_group = "admin";
   services.comin.retention = {
-    deployment_boot_entry_capacity = 0;
+    deployment_boot_entry_capacity = 1;
     deployment_successful_capacity = 1;
     deployment_any_capacity = 1;
   };
