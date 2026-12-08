@@ -23,7 +23,18 @@ let
   label = "com.github.nlewo.comin";
   plist = "/Library/LaunchDaemons/${label}.plist";
   state = "/var/lib/comin/watchdog-started";
-  launcherPath = "/Library/PrivilegedHelperTools/${label}";
+  launcherName = "Comin Deploy.app";
+  helperDir = "/Library/PrivilegedHelperTools";
+  launcherBundle = "${helperDir}/${launcherName}";
+  launcherPath = "${launcherBundle}/Contents/MacOS/comin-launcher";
+  launcherInfo = (pkgs.formats.plist { }).generate "comin-launcher-Info.plist" {
+    CFBundleIdentifier = "${label}.deploy";
+    CFBundleName = "Comin Deploy";
+    CFBundleExecutable = "comin-launcher";
+    CFBundlePackageType = "APPL";
+    CFBundleVersion = "1";
+    LSBackgroundOnly = true;
+  };
   launcher = pkgs.stdenv.mkDerivation {
     name = "comin-launcher";
     dontUnpack = true;
@@ -31,7 +42,11 @@ let
       "$CC" -Wall -Wextra -Werror -o comin-launcher ${./comin-launcher.c}
     '';
     installPhase = ''
-      install -m 0555 comin-launcher "$out"
+      bundle="$out/${launcherName}"
+      mkdir -p "$bundle/Contents/MacOS"
+      install -m 0555 comin-launcher "$bundle/Contents/MacOS/comin-launcher"
+      install -m 0444 ${launcherInfo} "$bundle/Contents/Info.plist"
+      /usr/bin/codesign --force --sign - "$bundle"
     '';
   };
 
@@ -67,6 +82,7 @@ let
 in
 {
   services.comin.package = import ../../lib/comin-package.nix { inherit inputs pkgs; };
+  services.comin.grpc.unix_socket_group = "admin";
 
   # Older running comin agents require this executable before they can activate the
   # fixed package above. User activation is already part of modern Darwin's activate.
@@ -91,19 +107,20 @@ in
   # Install once and keep the same signed bytes. A new build of this launcher
   # requires an explicit reinstall and a fresh App Management authorization.
   system.activationScripts.extraActivation.text = lib.mkBefore ''
-    if [ ! -e ${launcherPath} ]; then
+    if [ ! -e ${lib.escapeShellArg launcherBundle} ]; then
       (
-        /usr/bin/install -d -o root -g wheel -m 0755 /Library/PrivilegedHelperTools
-        launcher_tmp=$(/usr/bin/mktemp ${launcherPath}.XXXXXX)
-        trap '/bin/rm -f "$launcher_tmp"' EXIT
-        /usr/bin/install -o root -g wheel -m 0555 ${launcher} "$launcher_tmp"
-        /bin/ln -h "$launcher_tmp" ${launcherPath}
+        /usr/bin/install -d -o root -g wheel -m 0755 ${helperDir}
+        launcher_tmp=$(/usr/bin/mktemp -d ${helperDir}/.comin-launcher.XXXXXX)
+        trap '/bin/rm -rf "$launcher_tmp"' EXIT
+        /usr/bin/ditto ${lib.escapeShellArg "${launcher}/${launcherName}"} "$launcher_tmp/${launcherName}"
+        /usr/sbin/chown -R root:wheel "$launcher_tmp/${launcherName}"
+        /bin/mv -hn "$launcher_tmp/${launcherName}" ${lib.escapeShellArg launcherBundle}
       )
     fi
   '';
 
   launchd.daemons.comin = {
-    command = lib.mkForce launcherPath;
+    command = lib.mkForce (lib.escapeShellArg launcherPath);
     serviceConfig.EnvironmentVariables.PATH = lib.mkForce "/etc/comin/env/bin";
   };
 

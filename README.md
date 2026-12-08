@@ -28,10 +28,10 @@ script lets older running comin agents deploy the patched package. Keep that com
 script until every Mac has upgraded; remove the patch once upstream handles its absence.
 
 On each Mac, run `make switch` once from a graphical terminal with App Management access
-to install the stable comin launcher. Then enable App Management for
-`/Library/PrivilegedHelperTools/com.github.nlewo.comin` in System Settings, or add that
-path to Full Disk Access if App Management does not list it. The launcher stays in place
-as comin and its Nix dependencies update.
+to install the stable comin launcher. Add `/Library/PrivilegedHelperTools/Comin Deploy.app`
+under Privacy & Security → Full Disk Access in System Settings, or enable App Management
+for Comin Deploy if it appears there. The launcher stays in place as comin and its Nix
+dependencies update.
 
 Darwin switches refresh Homebrew and upgrade the packages in the Brewfile, including
 self-updating casks. During that step the Homebrew owner can run commands as root without
