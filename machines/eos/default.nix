@@ -2,11 +2,9 @@
 _: {
   imports = [
     ./storyteller-worker.nix
-    ./book-worker.nix
     ./book-worker-native.nix
   ];
-  # Arming only installs the native jobs. The explicit local crossover markers
-  # govern which client can start and keep the Docker rollback launcher available.
+  # Native qBittorrent and Mousehole are the active book worker.
   local.eosNativeBookWorker.enable = true;
 
 
