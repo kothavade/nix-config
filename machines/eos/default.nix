@@ -5,8 +5,6 @@ _: {
     ./book-worker-native.nix
   ];
   # Native qBittorrent and Mousehole are the active book worker.
-  local.eosNativeBookWorker.enable = true;
-
 
   homebrew.casks = [
     # The local Work executor copies bundled plugins and rewrites their configuration.
