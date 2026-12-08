@@ -50,7 +50,7 @@ def capture():
             urllib.parse.urlsplit(t['url']).hostname=='t.myanonamouse.net'
             for t in json.loads(req('torrents/trackers?hash='+h)))
         files = json.loads(req('torrents/files?hash='+h))
-        row['files'] = sorted((f['name'], f['size'], f['priority']) for f in files)
+        row['files'] = sorted([f['name'], f['size'], f['priority']] for f in files)
         torrents[h] = row
     return {'preferences':{k:prefs.get(k) for k in PREFS},
         'torrents':torrents, 'hash_set_sha256':hashlib.sha256('\n'.join(sorted(torrents)).encode()).hexdigest()}
