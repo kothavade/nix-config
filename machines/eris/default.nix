@@ -1,7 +1,10 @@
 # Oracle Cloud A1 (aarch64) server, originally installed with nixos-infect.
 { pkgs, user, ... }:
 {
-  imports = [ ./hardware-configuration.nix ];
+  imports = [
+    ./hardware-configuration.nix
+    ./storyteller.nix
+  ];
 
   boot.tmp.cleanOnBoot = true;
   zramSwap.enable = true;

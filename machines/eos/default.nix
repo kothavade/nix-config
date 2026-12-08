@@ -1,5 +1,6 @@
 # M4 Mac mini
 _: {
+  imports = [ ./storyteller-worker.nix ];
   homebrew.casks = [
     # The local Work executor copies bundled plugins and rewrites their configuration.
     # The Nix bundle's read-only permissions make this fail and block Dot connections.
