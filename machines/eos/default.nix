@@ -1,14 +1,10 @@
 # M4 Mac mini
-{ inputs, pkgs, ... }:
-{
-  homebrew.casks = [ "middleclick" ];
-
-  # ChatGPT desktop app (lands in /Applications/Nix Apps). ariadne drives OpenAI's Computer Use
-  # component through this app's bundled app-server. From Nix rather than Homebrew so it can't
-  # update itself: that API is experimental, so new versions arrive only through flake.lock bumps
-  # and can be reverted. The Nix copy keeps OpenAI's signature, which the bridge checks.
-  environment.systemPackages = [
-    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.chatgpt
+_: {
+  homebrew.casks = [
+    # The local Work executor copies bundled plugins and rewrites their configuration.
+    # The Nix bundle's read-only permissions make this fail and block Dot connections.
+    "chatgpt"
+    "middleclick"
   ];
 
   # Open-source tailscaled (not the GUI app), since only it can act as a Tailscale SSH server.
