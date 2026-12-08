@@ -3,6 +3,7 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./rex.nix
     ./storyteller.nix
     ./storyteller-domain.nix
   ];
