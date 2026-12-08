@@ -1,7 +1,8 @@
 # eos native book worker
-The native worker is opt-in. Do not enable before validating both launchd jobs.
-The old Compose definition and volumes remain the rollback target; Chaptarr remains
-disabled. The cutover should preserve seeding obligations, not change how torrents
+The Nix setting arms two idle launchd jobs. It does not start them or disable
+the old Docker service. Both jobs check a shared local `cutover-active` marker;
+the old launcher pauses automatically only while `suppress-legacy` exists.
+The Compose definition and volumes remain the rollback target; Chaptarr remains disabled. The cutover should preserve seeding obligations, not change how torrents
 are acquired or registered.
 
 ## Staging and gate
@@ -16,9 +17,9 @@ are acquired or registered.
   Mousehole has no perk purchasing or indexer session sync; the previous setup
   did not have either perk enabled and Chaptarr is currently disabled.
 - Verify the native peer listener/firewall handling before enabling it. The
-  port number is still 51413, but the existing Compose file only maps the Web UI
-  port, so reachability is not automatically equivalent. Don't add router,
-  VPN, firewall or public sharing changes as part of this migration.
+  port number is still 51413, bound only to eos’s private IPv4 on en0, not
+  IPv6, Tailscale or all interfaces. LAN ingress is intentional and approved;
+  neither the router nor the firewall or network settings are changed.
 - Precopy the entire /data named-volume contents to the dedicated local APFS seed
   directory while torrents are stable and no downloads are running; do not
   overwrite existing files. Compare paths, lengths and hashes by a streaming
@@ -32,23 +33,30 @@ are acquired or registered.
   start only the downloader.
 
 ## Brief planned cutover
-1. Confirm no transfers or new downloads are in flight and take an exact local
+1. Wait for Comin to activate the armed configuration. Run `cutover.sh`
+   without arguments for a read-only service/seed check; use `--apply` only
+   during the coordinated short downtime. Confirm no new downloads are in flight and take an exact local
    qBittorrent snapshot of hashes, completion states, progress, category and tag
    assignment, paths, and seed times. Retain the full profile and both volumes.
-2. Prevent the old launchd job's periodic restart; cleanly stop Docker qBittorrent
+2. Publish `suppress-legacy` to prevent the old launchd job from restarting
+   Docker; cleanly stop Docker qBittorrent
    and MouseTrap. Never run both IP updaters for the same session or the old and
    new torrent clients at the same time. After qBittorrent exits, snapshot the
    full portable profile including config, preferences and BT_backup. Recheck the
    on-disk data manifest for changes since precopy. Run relocate-profile.py only
    on the copied snapshot. Do not resume without all fastresume + metainfo.
-3. Set both readiness markers, enable the opt-in switch, and start native launchd.
+3. Confirm both previous loopback listeners are gone. If a Colima forward
+   remains after the container stop, use only `colima stop --profile book-worker`
+   after the stopped Docker profile snapshot. Set the shared marker to start native launchd.
    Confirm qBittorrent loopback login with the current Web UI credential, compare
    every hash/progress/path/seed counter, and confirm the original private tracker
    accepts announce and seeding from the normal client. Validate Mousehole's
    authenticated local status and ensure the seedbox registration looks healthy
    in the owner's authenticated flow. Remux / library copies are unaffected.
-4. If a critical check fails, stop native launchd jobs, restore the previous opt-in
-   setting, and start the preserved Docker services with their original volumes.
+4. If a critical check fails, the helper removes the shared marker, stops the
+   exact native jobs, clears legacy suppression, and starts Docker on the original
+   volumes. For a later manual rollback, use `cutover.sh --rollback`. Reverting
+   the guarded Git changes is optional after service recovery, not the emergency path.
    Do not delete Docker data, images, or the native staging copy in the cutover.
    Keep rollback until both services have held through a restart.
 

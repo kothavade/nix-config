@@ -5,6 +5,11 @@ _: {
     ./book-worker.nix
     ./book-worker-native.nix
   ];
+  # Arming only installs the native jobs. The explicit local crossover markers
+  # govern which client can start and keep the Docker rollback launcher available.
+  local.eosNativeBookWorker.enable = true;
+
+
   homebrew.casks = [
     # The local Work executor copies bundled plugins and rewrites their configuration.
     # The Nix bundle's read-only permissions make this fail and block Dot connections.
