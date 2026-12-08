@@ -1,0 +1,48 @@
+name: book-worker
+services:
+  qbittorrent:
+    image: docker.io/qbittorrentofficial/qbittorrent-nox@sha256:bdae43f73e224d01784efbdea9dfeed92194808931a81b0b34400d5f2fd84e11
+    platform: linux/arm64
+    environment:
+      QBT_LEGAL_NOTICE: confirm
+      QBT_WEBUI_PORT: "8080"
+      TZ: America/New_York
+      UMASK: "027"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - qbittorrent-config:/config
+      - book-data:/data
+    stop_grace_period: 30m
+    restart: unless-stopped
+  chaptarr:
+    image: docker.io/chaptarr/chaptarr@sha256:927c7d1e148382c06be990fa872e853b649314fdbeee9774cc53d41b6e76bca9
+    platform: linux/arm64
+    environment:
+      TZ: America/New_York
+      PUID: "1000"
+      PGID: "1000"
+      UMASK: "027"
+    ports:
+      - "127.0.0.1:8789:8789"
+    volumes:
+      - chaptarr-config:/config
+      - book-data:/data
+    restart: unless-stopped
+  mousetrap:
+    image: docker.io/sirjmann92/mousetrap@sha256:4570f8b60e8b8b6feba808f8ce515a25aafa8d7f2fb7d1f0b440224149b72c1b
+    platform: linux/arm64
+    environment:
+      TZ: America/New_York
+      PUID: "1000"
+      PGID: "1000"
+    ports:
+      - "127.0.0.1:39842:39842"
+    volumes:
+      - mousetrap-config:/config
+    restart: unless-stopped
+volumes:
+  qbittorrent-config:
+  chaptarr-config:
+  mousetrap-config:
+  book-data:
