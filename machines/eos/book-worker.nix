@@ -1,4 +1,4 @@
-{ pkgs, user, ... }:
+{ config, lib, pkgs, user, ... }:
 let
   home = "/Users/${user}";
   start = pkgs.writeShellApplication {
@@ -24,12 +24,14 @@ let
   };
 in
 {
-  launchd.daemons.eos-book-worker.serviceConfig = {
-    UserName = user;
-    RunAtLoad = true;
-    StartInterval = 180;
-    ProgramArguments = [ "${start}/bin/start-book-worker" ];
-    StandardOutPath = "${home}/.config/book-worker/start.log";
-    StandardErrorPath = "${home}/.config/book-worker/start.log";
+  launchd.daemons.eos-book-worker = lib.mkIf (!config.local.eosNativeBookWorker.enable) {
+    serviceConfig = {
+      UserName = user;
+      RunAtLoad = true;
+      StartInterval = 180;
+      ProgramArguments = [ "${start}/bin/start-book-worker" ];
+      StandardOutPath = "${home}/.config/book-worker/start.log";
+      StandardErrorPath = "${home}/.config/book-worker/start.log";
+    };
   };
 }

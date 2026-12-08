@@ -3,6 +3,7 @@ _: {
   imports = [
     ./storyteller-worker.nix
     ./book-worker.nix
+    ./book-worker-native.nix
   ];
   homebrew.casks = [
     # The local Work executor copies bundled plugins and rewrites their configuration.
