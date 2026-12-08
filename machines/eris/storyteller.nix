@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ pkgs, ... }:
 let
   base = "/var/lib/storyteller";
   image = "registry.gitlab.com/storyteller-platform/storyteller@${builtins.fromJSON (builtins.readFile ./storyteller-image.json)}";
@@ -57,24 +57,5 @@ in
   systemd.services.podman-storyteller = {
     requires = [ "storyteller-state.service" ];
     after = [ "storyteller-state.service" ];
-  };
-  systemd.services.storyteller-serve = {
-    description = "Expose Storyteller only over Tailscale HTTPS";
-    wantedBy = [ "multi-user.target" ];
-    requires = [
-      "tailscaled.service"
-      "podman-storyteller.service"
-    ];
-    after = [
-      "tailscaled.service"
-      "podman-storyteller.service"
-    ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${config.services.tailscale.package}/bin/tailscale serve --yes --bg --https=443 http://127.0.0.1:8001";
-      ExecStop = "${config.services.tailscale.package}/bin/tailscale serve --https=443 off";
-      TimeoutStartSec = 20;
-    };
   };
 }

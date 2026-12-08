@@ -4,6 +4,7 @@
   imports = [
     ./hardware-configuration.nix
     ./storyteller.nix
+    ./storyteller-domain.nix
   ];
 
   boot.tmp.cleanOnBoot = true;
