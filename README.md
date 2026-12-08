@@ -27,6 +27,17 @@ including legacy activation and failure handling. A no-op `activate-user` compat
 script lets older running comin agents deploy the patched package. Keep that compatibility
 script until every Mac has upgraded; remove the patch once upstream handles its absence.
 
+On each Mac, run `make switch` once from a graphical terminal with App Management access
+to install the stable comin launcher. Then enable App Management for
+`/Library/PrivilegedHelperTools/com.github.nlewo.comin` in System Settings, or add that
+path to Full Disk Access if App Management does not list it. The launcher stays in place
+as comin and its Nix dependencies update.
+
+Darwin switches refresh Homebrew and upgrade the packages in the Brewfile, including
+self-updating casks. During that step the Homebrew owner can run commands as root without
+a password so package installers can run unattended. The switch removes the rule when
+Homebrew exits, and the rule expires after one hour if the switch is interrupted.
+
 Each machine needs its own read-only deploy key at `/etc/comin/deploy-key` (root, mode 600):
 `sudo install -d -m700 /etc/comin && sudo ssh-keygen -t ed25519 -N "" -C comin@$(hostname -s) -f /etc/comin/deploy-key && sudo cat /etc/comin/deploy-key.pub | gh repo deploy-key add - -R kothavade/nix-config -t comin@$(hostname -s)`
 
@@ -36,7 +47,6 @@ Manual escape hatches:
 make switch   # the machine you're on, from the working tree
 make eris     # evaluate here, build + activate on eris
 make update   # bump flake inputs locally
-upgrade       # (fish, on Macs) upgrade all Homebrew casks; deploys only add/remove them
 ```
 
 `direnv allow` once to get nixfmt and the pre-commit hook; `nix fmt` formats everything.

@@ -3,7 +3,7 @@
 # Stable plist: comin's upstream plist embeds store paths (binary, config, PATH), so any comin,
 # nix or git bump changes it. nix-darwin then unloads the service mid-switch, which kills comin
 # and the activation it is running, leaving a half-applied system and comin not loaded at all.
-# Pointing the plist at /etc/comin symlinks keeps it byte-identical across bumps.
+# A fixed launcher and /etc/comin symlinks keep the plist byte-identical across bumps.
 #
 # Watchdog: with a stable plist nothing restarts comin onto new code, and comin never retries a
 # commit whose evaluation failed (e.g. a network blip), so every 10 minutes this (re)starts it
@@ -23,6 +23,17 @@ let
   label = "com.github.nlewo.comin";
   plist = "/Library/LaunchDaemons/${label}.plist";
   state = "/var/lib/comin/watchdog-started";
+  launcherPath = "/Library/PrivilegedHelperTools/${label}";
+  launcher = pkgs.stdenv.mkDerivation {
+    name = "comin-launcher";
+    dontUnpack = true;
+    buildPhase = ''
+      "$CC" -Wall -Wextra -Werror -o comin-launcher ${./comin-launcher.c}
+    '';
+    installPhase = ''
+      install -m 0555 comin-launcher "$out"
+    '';
+  };
 
   watchdog = pkgs.writeShellApplication {
     name = "comin-watchdog";
@@ -77,8 +88,22 @@ in
   };
   environment.etc."comin/config.yaml".source = cominConfigYaml;
 
+  # Install once and keep the same signed bytes. A new build of this launcher
+  # requires an explicit reinstall and a fresh App Management authorization.
+  system.activationScripts.extraActivation.text = lib.mkBefore ''
+    if [ ! -e ${launcherPath} ]; then
+      (
+        /usr/bin/install -d -o root -g wheel -m 0755 /Library/PrivilegedHelperTools
+        launcher_tmp=$(/usr/bin/mktemp ${launcherPath}.XXXXXX)
+        trap '/bin/rm -f "$launcher_tmp"' EXIT
+        /usr/bin/install -o root -g wheel -m 0555 ${launcher} "$launcher_tmp"
+        /bin/ln -h "$launcher_tmp" ${launcherPath}
+      )
+    fi
+  '';
+
   launchd.daemons.comin = {
-    command = lib.mkForce "/etc/comin/env/bin/comin run --config /etc/comin/config.yaml";
+    command = lib.mkForce launcherPath;
     serviceConfig.EnvironmentVariables.PATH = lib.mkForce "/etc/comin/env/bin";
   };
 
