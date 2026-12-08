@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: nix-config-main-updates
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -19,9 +23,6 @@ jobs:
       - uses: cachix/install-nix-action@v31
 
       - run: nix flake update
-
-      - name: Update Storyteller beta and Ghost Story worker
-        run: bash scripts/update-storyteller.sh
 
       - name: Evaluate every machine
         run: |
@@ -34,9 +35,9 @@ jobs:
 
       - name: Commit and push
         run: |
-          paths=(flake.lock machines/eris/storyteller-image.json machines/eos/ghost-story-version.json)
+          paths=(flake.lock)
           git diff --quiet -- "${paths[@]}" && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: update flake inputs and Storyteller" -- "${paths[@]}"
+          git commit -m "chore: update flake inputs" -- "${paths[@]}"
           git push

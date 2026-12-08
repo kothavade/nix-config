@@ -1,0 +1,50 @@
+# Check Storyteller releases independently of the weekly Nix input update.
+name: update Storyteller
+
+on:
+  schedule:
+    - cron: "23 9 * * *" # Daily, 09:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nix-config-main-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check Storyteller beta and Ghost Story worker releases
+        run: bash scripts/update-storyteller.sh
+
+      - name: Check whether versions changed
+        id: versions
+        run: |
+          if git diff --quiet -- machines/eris/storyteller-image.json machines/eos/ghost-story-version.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Storyteller and Ghost Story are already current."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: cachix/install-nix-action@v31
+        if: steps.versions.outputs.changed == 'true'
+
+      - name: Evaluate both Storyteller hosts
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          nix eval --raw .#darwinConfigurations.eos.system.drvPath
+          nix eval --raw .#nixosConfigurations.eris.config.system.build.toplevel.drvPath
+
+      - name: Commit and push version changes
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update Storyteller and Ghost Story" -- machines/eris/storyteller-image.json machines/eos/ghost-story-version.json
+          git push origin HEAD:main
