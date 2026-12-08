@@ -35,7 +35,7 @@ in
     RunAtLoad = true;
     KeepAlive = true;
     ThrottleInterval = 30;
-    StandardOutPath = "/var/log/storyteller-worker.log";
-    StandardErrorPath = "/var/log/storyteller-worker.log";
+    StandardOutPath = "${home}/.config/storyteller/worker.log";
+    StandardErrorPath = "${home}/.config/storyteller/worker.log";
   };
 }
