@@ -30,6 +30,29 @@ in
       };
     };
   };
+  # Serve HTTPS on the tailnet only; Storyteller still authenticates all clients.
+  systemd.services.storyteller-serve = {
+    description = "Serve Storyteller privately on Tailscale";
+    wantedBy = [ "multi-user.target" ];
+    wants = [
+      "tailscaled.service"
+      "podman-storyteller.service"
+    ];
+    after = [
+      "tailscaled.service"
+      "tailscaled-autoconnect.service"
+      "podman-storyteller.service"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.tailscale}/bin/tailscale serve --bg --https=443 http://127.0.0.1:8001";
+      ExecStop = "${pkgs.tailscale}/bin/tailscale serve --https=443 off";
+      Restart = "on-failure";
+      RestartSec = "10s";
+      TimeoutStartSec = "30s";
+    };
+  };
   systemd.services.storyteller-state = {
     description = "Prepare Storyteller private state";
     serviceConfig = {

@@ -5,7 +5,6 @@
     ./hardware-configuration.nix
     ./rex.nix
     ./storyteller.nix
-    ./storyteller-domain.nix
   ];
 
   boot.tmp.cleanOnBoot = true;
