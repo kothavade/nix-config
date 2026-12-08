@@ -17,6 +17,8 @@ let
         colima start --profile book-worker --vm-type vz --mount-type virtiofs \
           --cpu 2 --memory 4 --disk 24 --runtime docker --activate=false
       fi
+      # Keep the Chaptarr container and configuration, but stop any previous deployment.
+      docker-compose -f ${./book-worker-compose.yaml} --profile chaptarr stop chaptarr
       exec docker-compose -f ${./book-worker-compose.yaml} up -d
     '';
   };

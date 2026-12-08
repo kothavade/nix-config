@@ -16,6 +16,7 @@ services:
     stop_grace_period: 30m
     restart: unless-stopped
   chaptarr:
+    profiles: ["chaptarr"]
     image: docker.io/chaptarr/chaptarr@sha256:927c7d1e148382c06be990fa872e853b649314fdbeee9774cc53d41b6e76bca9
     platform: linux/arm64
     environment:
