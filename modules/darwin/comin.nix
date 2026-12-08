@@ -22,6 +22,8 @@ let
     ;
   label = "com.github.nlewo.comin";
   plist = "/Library/LaunchDaemons/${label}.plist";
+  cominProfile = "/nix/var/nix/profiles/system-profiles/comin";
+  nixEnv = lib.getExe' config.nix.package "nix-env";
   state = "/var/lib/comin/watchdog-started";
   launcherName = "Comin Deploy.app";
   helperDir = "/Library/PrivilegedHelperTools";
@@ -83,6 +85,11 @@ in
 {
   services.comin.package = import ../../lib/comin-package.nix { inherit inputs pkgs; };
   services.comin.grpc.unix_socket_group = "admin";
+  services.comin.retention = {
+    deployment_boot_entry_capacity = 0;
+    deployment_successful_capacity = 1;
+    deployment_any_capacity = 1;
+  };
 
   # Older running comin agents require this executable before they can activate the
   # fixed package above. User activation is already part of modern Darwin's activate.
@@ -116,6 +123,21 @@ in
         /usr/sbin/chown -R root:wheel "$launcher_tmp/${launcherName}"
         /bin/mv -hn "$launcher_tmp/${launcherName}" ${lib.escapeShellArg launcherBundle}
       )
+    fi
+  '';
+
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    darwin_profile=${lib.escapeShellArg config.system.profile}
+    comin_profile=${lib.escapeShellArg cominProfile}
+
+    # nix-darwin boots from its own profile. Keep it in sync on Comin switches.
+    if [[ "$(readlink -f "$comin_profile")" == "$systemConfig" ]]; then
+      ${nixEnv} --profile "$darwin_profile" --set "$systemConfig"
+      ${nixEnv} --profile "$comin_profile" --delete-generations old
+    fi
+
+    if [[ "$(readlink -f "$darwin_profile")" == "$systemConfig" ]]; then
+      ${nixEnv} --profile "$darwin_profile" --delete-generations old
     fi
   '';
 
