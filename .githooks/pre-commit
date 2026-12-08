@@ -2,7 +2,7 @@
 # Reject commits with unformatted staged .nix files. Fix with `nix fmt`.
 files=$(git diff --cached --name-only --diff-filter=ACM -- '*.nix')
 [ -z "$files" ] && exit 0
-# nixfmt is on PATH inside the direnv shell; otherwise borrow it from the flake's dev shell.
+# The macOS profile provides nixfmt. Fall back to the dev shell on other machines.
 if command -v nixfmt >/dev/null; then
   run=""
 else

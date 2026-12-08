@@ -49,4 +49,5 @@ make eris     # evaluate here, build + activate on eris
 make update   # bump flake inputs locally
 ```
 
-`direnv allow` once to get nixfmt and the pre-commit hook; `nix fmt` formats everything.
+The macOS profile includes `nixfmt`. Run `git config core.hooksPath .githooks` once per clone
+to enable the tracked pre-commit hook. Run `nix fmt` to format the whole repository.

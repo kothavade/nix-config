@@ -2,7 +2,6 @@ _: {
   imports = [
     ./packages.nix
     ./git.nix
-    ./direnv
     ./ghostty.nix
   ];
   programs.fish.shellInit = ''

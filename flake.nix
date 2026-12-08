@@ -39,7 +39,7 @@
           pkgs = nixpkgs.legacyPackages.${system};
         };
       });
-      # direnv loads this via .envrc; it points git at the tracked hooks in .githooks.
+      # The commit hook uses this shell if nixfmt is unavailable on PATH.
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShellNoCC {
           packages = [ pkgs.nixfmt ];
