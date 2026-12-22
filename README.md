@@ -21,11 +21,9 @@ within a minute. Push to `testing-<hostname>` to try something on one machine fi
 Inputs are bumped weekly by CI (`.github/workflows/update-flake-lock.yml`), which commits to
 `main` only if every machine still evaluates and comin's Darwin activation tests pass.
 
-Darwin uses a local comin patch to support generations without the removed `activate-user`
-script. The tests run real activation subprocesses against temporary fake generations,
-including legacy activation and failure handling. A no-op `activate-user` compatibility
-script lets older running comin agents deploy the patched package. Keep that compatibility
-script until every Mac has upgraded; remove the patch once upstream handles its absence.
+Upstream comin supports Darwin generations with or without `activate-user`. CI checks
+both forms, including activation failures, using temporary generations. Keep the no-op
+`activate-user` shim until every Mac can deploy with the updated agent.
 
 On each Mac, run `make switch` once from a graphical terminal with App Management access
 to install the stable comin launcher. Add `/Library/PrivilegedHelperTools/Comin Deploy.app`
