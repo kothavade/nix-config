@@ -1,4 +1,4 @@
-# Shared by every Mac. Per-machine casks live in machines/.
+# Shared by every Mac. Per-machine Homebrew packages live in machines/.
 { config, lib, ... }:
 let
   cfg = config.homebrew;

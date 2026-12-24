@@ -14,6 +14,12 @@ _: {
     "middleclick"
   ];
 
+  # Homebrew core's peekaboo formula is an unsigned source build. The signed,
+  # notarized CLI is published from this tap, and cleanup = "zap" would remove
+  # both the tap and the formula unless they are listed here.
+  homebrew.taps = [ "openclaw/tap" ];
+  homebrew.brews = [ "openclaw/tap/peekaboo" ];
+
   # Open-source tailscaled (not the GUI app), since only it can act as a Tailscale SSH server.
   # After the first switch: sudo tailscale up --ssh --advertise-exit-node
   services.tailscale.enable = true;
