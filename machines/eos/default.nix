@@ -10,6 +10,7 @@ _: {
     # The local Work executor copies bundled plugins and rewrites their configuration.
     # The Nix bundle's read-only permissions make this fail and block Dot connections.
     "chatgpt"
+    "grok-bot"
     "middleclick"
   ];
 
