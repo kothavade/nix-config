@@ -49,7 +49,13 @@ def peekaboo_command() -> list[str]:
     binary = os.environ.get(
         "PEEKABOO_BIN", "/opt/homebrew/bin/peekaboo"
     )
-    return [binary, "mcp", "--allow-foreground"]
+    command = [binary, "mcp", "--allow-foreground"]
+    # peekaboo mcp 4.11.1 ignores PEEKABOO_BRIDGE_SOCKET and only
+    # attaches to Peekaboo.app when given --bridge-socket <path>.
+    bridge_socket = os.environ.get("PEEKABOO_BRIDGE_SOCKET")
+    if bridge_socket:
+        command.extend(["--bridge-socket", bridge_socket])
+    return command
 
 
 def load_token() -> str:
