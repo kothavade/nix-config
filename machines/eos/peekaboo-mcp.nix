@@ -46,7 +46,7 @@ let
     runtimeInputs = [ pkgs.tailscale ];
     text = ''
       # The daemon can be active before it has loaded its tailnet state.
-      for attempt in {1..12}; do
+      for _ in {1..12}; do
         if tailscale serve --bg --https=443 http://127.0.0.1:${toString proxyPort}; then
           exit 0
         fi
