@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Rewrite Tailscale Serve requests so Peekaboo's loopback MCP listener accepts them.
+"""Rewrite Tailscale Serve requests so Peekaboo's loopback MCP
+listener accepts them.
 
 Peekaboo admits only Host/Origin values of 127.0.0.1, localhost, or [::1].
 Tailscale Serve preserves the MagicDNS Host (and a browser Origin), so this
@@ -67,8 +67,11 @@ class PeekabooProxy(http.server.BaseHTTPRequestHandler):
         headers = {
             key: value
             for key, value in self.headers.items()
-            if key.lower() not in HOP_BY_HOP and not key.lower().startswith("x-forwarded-")
-            and not key.lower().startswith("tailscale-")
+            if (
+                key.lower() not in HOP_BY_HOP
+                and not key.lower().startswith("x-forwarded-")
+                and not key.lower().startswith("tailscale-")
+            )
         }
         headers["Host"] = BACKEND_HOST_HEADER
         conn = http.client.HTTPConnection(
@@ -86,7 +89,11 @@ class PeekabooProxy(http.server.BaseHTTPRequestHandler):
 
         self.send_response(response.status, response.reason)
         for key, value in response.getheaders():
-            if key.lower() in {"transfer-encoding", "connection", "content-length"}:
+            if key.lower() in {
+                "transfer-encoding",
+                "connection",
+                "content-length",
+            }:
                 continue
             self.send_header(key, value)
         self.send_header("Content-Length", str(len(payload)))
@@ -96,7 +103,9 @@ class PeekabooProxy(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = http.server.ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), PeekabooProxy)
+    server = http.server.ThreadingHTTPServer(
+        (LISTEN_HOST, LISTEN_PORT), PeekabooProxy
+    )
     server.serve_forever()
 
 
