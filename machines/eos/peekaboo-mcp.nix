@@ -3,6 +3,8 @@
 # Peekaboo's built-in HTTP transport rejects standard MCP initialize, so this
 # Aqua agent runs a loopback Streamable HTTP bridge in front of
 # `peekaboo mcp --allow-foreground`.
+# Peekaboo.app is the signed Bridge GUI host: it holds Screen Recording,
+# Accessibility, and Event Synthesizing, and listens on bridge.sock.
 {
   lib,
   pkgs,
@@ -13,6 +15,57 @@ let
   home = "/Users/${user}";
   state = "${home}/.peekaboo";
   httpPort = 8767;
+  peekabooVersion = "4.11.1";
+  peekabooApp = pkgs.stdenvNoCC.mkDerivation {
+    pname = "peekaboo-app";
+    version = peekabooVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/openclaw/Peekaboo/releases/download/v4.11.1/Peekaboo-4.11.1.app.zip";
+      sha256 = "01bb2b6c7ecec784c146a7b832f24549235c6aa05397e1e24205b882add697ee";
+    };
+    nativeBuildInputs = [ pkgs.unzip ];
+    # The zip contains a single Peekaboo.app directory; stay at the unpack root.
+    sourceRoot = ".";
+    # Notarized Mach-O signatures break if Nix strips or rewrites the bundle.
+    dontFixup = true;
+    unpackPhase = ''
+      runHook preUnpack
+      unzip -q "$src"
+      runHook postUnpack
+    '';
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out/Applications"
+      cp -a Peekaboo.app "$out/Applications/Peekaboo.app"
+      test -f "$out/Applications/Peekaboo.app/Contents/Info.plist"
+      runHook postInstall
+    '';
+  };
+  installPeekabooApp = pkgs.writeShellApplication {
+    name = "install-peekaboo-app";
+    text = ''
+      dest=/Applications/Peekaboo.app
+      src=${lib.escapeShellArg "${peekabooApp}/Applications/Peekaboo.app"}
+      version=${lib.escapeShellArg peekabooVersion}
+      installed=""
+      # TCC keys grants to a real /Applications/Peekaboo.app path, not a Nix symlink.
+      if [ ! -L "$dest" ] && [ -f "$dest/Contents/Info.plist" ]; then
+        installed=$(
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "$dest/Contents/Info.plist" 2>/dev/null || true
+        )
+      fi
+      if [ "$installed" != "$version" ]; then
+        /bin/rm -rf "$dest"
+        /usr/bin/ditto "$src" "$dest"
+        /usr/sbin/chown -R root:admin "$dest"
+        /bin/chmod -R a+rX "$dest"
+      fi
+      if [ -e "$dest" ]; then
+        /usr/bin/xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
+      fi
+    '';
+  };
   bridge = pkgs.writers.writePython3Bin "peekaboo-mcp-http" { } (
     builtins.readFile ./peekaboo-mcp-http.py
   );
@@ -59,6 +112,28 @@ let
   };
 in
 {
+  # Copy the notarized bundle into /Applications as a real directory. A Nix
+  # store symlink would change on rebuilds and drop TCC grants.
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    ${installPeekabooApp}/bin/install-peekaboo-app
+  '';
+
+  # Aqua + Interactive so Peekaboo.app starts in ved's GUI session and hosts
+  # ~/Library/Application Support/Peekaboo/bridge.sock.
+  launchd.user.agents.peekaboo-app = {
+    serviceConfig = {
+      ProgramArguments = [
+        "/usr/bin/open"
+        "-g"
+        "-a"
+        "/Applications/Peekaboo.app"
+      ];
+      RunAtLoad = true;
+      LimitLoadToSessionType = "Aqua";
+      ProcessType = "Interactive";
+    };
+  };
+
   # Aqua + Interactive so spawned Peekaboo children inherit WindowServer,
   # Accessibility, and Screen Recording. Port 8080 is already qBittorrent.
   # Log under Library/Logs: launchd opens StandardOutPath before the job
@@ -77,6 +152,7 @@ in
         HOME = home;
         PEEKABOO_AX_MAX_DEPTH = "18";
         PEEKABOO_AX_MAX_ELEMENTS = "200";
+        PEEKABOO_BRIDGE_SOCKET = "${home}/Library/Application Support/Peekaboo/bridge.sock";
       };
     };
   };
