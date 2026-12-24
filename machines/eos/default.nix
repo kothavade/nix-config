@@ -3,6 +3,7 @@ _: {
   imports = [
     ./storyteller-worker.nix
     ./book-worker-native.nix
+    ./peekaboo-mcp.nix
   ];
   # Native qBittorrent and Mousehole are the active book worker.
 
