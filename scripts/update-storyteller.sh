@@ -16,7 +16,7 @@ jq -e 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == "
 digest="$(awk 'tolower($1) == "docker-content-digest:" { sub(/\r$/, "", $2); print $2 }' "$scratch/headers")"
 [[ "$digest" =~ ^sha256:[[:xdigit:]]{64}$ ]]
 
-version="$(curl -fsS --retry 3 'https://registry.npmjs.org/@storyteller%2Fghost-story/latest' | jq -er '.version')"
+version="$(curl -fsS --retry 3 'https://registry.npmjs.org/estie/latest' | jq -er '.version')"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 jq -n --arg digest "$digest" '$digest' > machines/eris/storyteller-image.json
-jq -n --arg version "$version" '$version' > machines/eos/ghost-story-version.json
+jq -n --arg version "$version" '$version' > machines/eos/estie-version.json

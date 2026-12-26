@@ -19,15 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check Storyteller beta and Ghost Story worker releases
+      - name: Check Storyteller beta and estie worker releases
         run: bash scripts/update-storyteller.sh
 
       - name: Check whether versions changed
         id: versions
         run: |
-          if git diff --quiet -- machines/eris/storyteller-image.json machines/eos/ghost-story-version.json; then
+          if git diff --quiet -- machines/eris/storyteller-image.json machines/eos/estie-version.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Storyteller and Ghost Story are already current."
+            echo "Storyteller and estie are already current."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -46,5 +46,5 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: update Storyteller and Ghost Story" -- machines/eris/storyteller-image.json machines/eos/ghost-story-version.json
+          git commit -m "chore: update Storyteller and estie" -- machines/eris/storyteller-image.json machines/eos/estie-version.json
           git push origin HEAD:main
