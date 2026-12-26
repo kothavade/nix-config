@@ -90,4 +90,34 @@ in
     requires = [ "storyteller-state.service" ];
     after = [ "storyteller-state.service" ];
   };
+  # Token lives in the EnvironmentFile on the host; it is never stored in git.
+  systemd.services.cloudflared-state = {
+    description = "Prepare Cloudflare Tunnel private state";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [ pkgs.coreutils ];
+    script = ''
+      umask 077
+      install -d -m 0700 -o root -g root /var/lib/cloudflared
+    '';
+  };
+  systemd.services.cloudflared-storyteller = {
+    description = "Cloudflare Tunnel for books.kothavade.com (Storyteller)";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "cloudflared-state.service" ];
+    after = [
+      "network-online.target"
+      "cloudflared-state.service"
+    ];
+    wants = [ "network-online.target" ];
+    serviceConfig = {
+      ExecStart = "${pkgs.cloudflared}/bin/cloudflared tunnel --no-autoupdate run";
+      EnvironmentFile = "/var/lib/cloudflared/eris-storyteller.env";
+      Restart = "always";
+      RestartSec = "5s";
+      NoNewPrivileges = true;
+    };
+  };
 }
