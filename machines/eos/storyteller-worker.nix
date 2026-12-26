@@ -1,7 +1,7 @@
 { pkgs, user, ... }:
 let
   home = "/Users/${user}";
-  version = builtins.fromJSON (builtins.readFile ./ghost-story-version.json);
+  version = builtins.fromJSON (builtins.readFile ./estie-version.json);
   launcher = pkgs.writeShellApplication {
     name = "storyteller-worker";
     runtimeInputs = [
@@ -14,13 +14,13 @@ let
       export HOME=${home}
       key="$HOME/.config/storyteller/worker-key"
       [ -s "$key" ] || exit 78
-      GHOST_STORY_API_KEY="$(cat "$key")"
-      export GHOST_STORY_API_KEY
-      install="$HOME/Library/Application Support/ghost-story/install/${version}"
-      bin="$install/node_modules/.bin/ghost-story"
+      ESTIE_API_KEY="$(cat "$key")"
+      export ESTIE_API_KEY
+      install="$HOME/Library/Application Support/estie/install/${version}"
+      bin="$install/node_modules/.bin/estie"
       if [ ! -x "$bin" ]; then
         mkdir -p "$install"
-        npm install --prefix "$install" --no-audit --no-fund --save-exact @storyteller/ghost-story@${version}
+        npm install --prefix "$install" --no-audit --no-fund --save-exact estie@${version}
       fi
       bind_ip="$(tailscale ip -4)"
       [ -n "$bind_ip" ] || exit 69
