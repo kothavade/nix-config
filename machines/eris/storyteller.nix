@@ -1,47 +1,123 @@
-{ pkgs, ... }:
+{
+  inputs,
+  pkgs,
+  ...
+}:
 let
   base = "/var/lib/storyteller";
-  image = "registry.gitlab.com/storyteller-platform/storyteller@${builtins.fromJSON (builtins.readFile ./storyteller-image.json)}";
-  settings = pkgs.writeText "storyteller.json" (
-    builtins.toJSON {
+  dataDir = "${base}/data";
+  secretKeyFile = "${base}/secret-key";
+  ghostStoryKeyFile = "${base}/ghost-story-key";
+  migrate = pkgs.writeShellApplication {
+    name = "storyteller-migrate-native";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.sqlite
+      pkgs.systemd
+    ];
+    text = builtins.readFile ./storyteller-migrate.sh;
+  };
+in
+{
+  imports = [ inputs.storyteller.nixosModules.storyteller ];
+
+  services.storyteller = {
+    enable = true;
+    inherit dataDir;
+    host = "127.0.0.1";
+    port = 8001;
+    readiumPort = 8002;
+    inherit secretKeyFile;
+    settings = {
       aligner = "ctc";
       ctcEngine = "ctc-server";
       ctcServerUrl = "http://100.87.226.104:8765";
-      ctcServerApiKey_file = "/run/secrets/ghost-story-key";
-    }
-  );
-in
-{
-  virtualisation.podman.enable = true;
-  virtualisation.oci-containers = {
-    backend = "podman";
-    containers.storyteller = {
-      inherit image;
-      ports = [ "127.0.0.1:8001:8001" ];
-      volumes = [
-        "${base}/data:/data"
-        "${base}/secret-key:/run/secrets/storyteller-key:ro"
-        "${base}/ghost-story-key:/run/secrets/ghost-story-key:ro"
-        "${settings}:/run/storyteller.json:ro"
-      ];
-      environment = {
-        STORYTELLER_CONFIG = "/run/storyteller.json";
-        STORYTELLER_SECRET_KEY_FILE = "/run/secrets/storyteller-key";
-      };
+      ctcServerApiKey_file = ghostStoryKeyFile;
     };
   };
+
+  systemd.services.storyteller-state = {
+    description = "Prepare Storyteller private state";
+    wantedBy = [ "multi-user.target" ];
+    before = [
+      "storyteller-migrate.service"
+      "storyteller.service"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [
+      pkgs.coreutils
+      pkgs.openssl
+    ];
+    script = ''
+      umask 077
+      # The native service user has to traverse the parent to reach dataDir
+      # and the CTC API key. Keep the directory unlistable to other users.
+      install -d ${base}
+      chown root:storyteller ${base}
+      chmod 0750 ${base}
+      install -d ${dataDir}
+      chown storyteller:storyteller ${dataDir}
+      chmod 0750 ${dataDir}
+      if [ -d ${dataDir} ]; then
+        chown -R storyteller:storyteller ${dataDir}
+      fi
+      if [ ! -s ${secretKeyFile} ]; then
+        openssl rand -base64 48 > ${secretKeyFile}.tmp
+        mv ${secretKeyFile}.tmp ${secretKeyFile}
+      fi
+      # systemd LoadCredential reads the secret as root.
+      chown root:root ${secretKeyFile}
+      chmod 0400 ${secretKeyFile}
+      test -s ${ghostStoryKeyFile}
+      chown storyteller:storyteller ${ghostStoryKeyFile}
+      chmod 0400 ${ghostStoryKeyFile}
+    '';
+  };
+
+  systemd.services.storyteller-migrate = {
+    description = "Rewrite Storyteller container paths for the native server";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "storyteller-state.service" ];
+    after = [
+      "storyteller-state.service"
+      "podman-storyteller.service"
+    ];
+    before = [ "storyteller.service" ];
+    # Stop a leftover container from the previous generation before touching SQLite.
+    conflicts = [ "podman-storyteller.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${migrate}/bin/storyteller-migrate-native";
+    };
+  };
+
+  systemd.services.storyteller = {
+    requires = [
+      "storyteller-state.service"
+      "storyteller-migrate.service"
+    ];
+    after = [
+      "storyteller-state.service"
+      "storyteller-migrate.service"
+    ];
+  };
+
   # Serve HTTPS on the tailnet only; Storyteller still authenticates all clients.
   systemd.services.storyteller-serve = {
     description = "Serve Storyteller privately on Tailscale";
     wantedBy = [ "multi-user.target" ];
     wants = [
       "tailscaled.service"
-      "podman-storyteller.service"
+      "storyteller.service"
     ];
     after = [
       "tailscaled.service"
       "tailscaled-autoconnect.service"
-      "podman-storyteller.service"
+      "storyteller.service"
     ];
     # The daemon can be active before it has loaded its tailnet state.
     script = ''
@@ -62,34 +138,7 @@ in
       TimeoutStartSec = "30s";
     };
   };
-  systemd.services.storyteller-state = {
-    description = "Prepare Storyteller private state";
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
-    path = [
-      pkgs.coreutils
-      pkgs.openssl
-    ];
-    script = ''
-      umask 077
-      install -d -m 0700 ${base}
-      install -d -m 0700 -o 1000 -g 1000 ${base}/data
-      if [ ! -s ${base}/secret-key ]; then
-        openssl rand -base64 48 > ${base}/secret-key.tmp
-        chown 1000:1000 ${base}/secret-key.tmp
-        mv ${base}/secret-key.tmp ${base}/secret-key
-      fi
-      test -s ${base}/ghost-story-key
-      chown 1000:1000 ${base}/ghost-story-key
-      chmod 0400 ${base}/ghost-story-key
-    '';
-  };
-  systemd.services.podman-storyteller = {
-    requires = [ "storyteller-state.service" ];
-    after = [ "storyteller-state.service" ];
-  };
+
   # Token lives in the EnvironmentFile on the host; it is never stored in git.
   systemd.services.cloudflared-state = {
     description = "Prepare Cloudflare Tunnel private state";
