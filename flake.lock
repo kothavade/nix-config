@@ -296,18 +296,19 @@
         "nixpkgs": "nixpkgs_5"
       },
       "locked": {
-        "lastModified": 1798361171,
-        "narHash": "sha256-lL1e5dZjr5SyWvu7RDQM8WHb/iCN3KvDhl8b1ZhPxBo=",
-        "owner": "kothavade",
-        "repo": "storyteller",
-        "rev": "a679b40f80dbd4640975470916a28409519a2ee1",
-        "type": "gitlab"
+        "lastModified": 1798515000,
+        "narHash": "sha256-9crZW3zXPy4O7vKu2HkKO5SOsu8YP2vIJZcxHw24dW8=",
+        "ref": "nix-native",
+        "rev": "324a8ff23d5a848e29bfe2fa886d60ec6c645e4a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/kothavade/storyteller.git"
       },
       "original": {
-        "owner": "kothavade",
         "ref": "nix-native",
-        "repo": "storyteller",
-        "type": "gitlab"
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/kothavade/storyteller.git"
       }
     },
     "systems": {

@@ -1,5 +1,5 @@
 # Check the Storyteller nix-native fork independently of the weekly Nix input update.
-# This follows gitlab:kothavade/storyteller/nix-native and does not rebase onto upstream.
+# This follows the nix-native branch of gitlab.com/kothavade/storyteller and does not rebase onto upstream.
 name: update Storyteller
 
 on:
