@@ -231,6 +231,22 @@
         "url": "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.xz"
       }
     },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1798271609,
+        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "08188e72276848880a783b2a36619fe3766f3173",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "no-clown-fiesta-ghostty": {
       "flake": false,
       "locked": {
@@ -271,7 +287,28 @@
         "llm-agents": "llm-agents",
         "nixpkgs": "nixpkgs_3",
         "no-clown-fiesta-ghostty": "no-clown-fiesta-ghostty",
-        "rex": "rex"
+        "rex": "rex",
+        "storyteller": "storyteller"
+      }
+    },
+    "storyteller": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_5"
+      },
+      "locked": {
+        "lastModified": 1798515000,
+        "narHash": "sha256-9crZW3zXPy4O7vKu2HkKO5SOsu8YP2vIJZcxHw24dW8=",
+        "ref": "nix-native",
+        "rev": "324a8ff23d5a848e29bfe2fa886d60ec6c645e4a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/kothavade/storyteller.git"
+      },
+      "original": {
+        "ref": "nix-native",
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/kothavade/storyteller.git"
       }
     },
     "systems": {

@@ -1,47 +1,98 @@
-{ pkgs, ... }:
+{
+  inputs,
+  pkgs,
+  ...
+}:
 let
   base = "/var/lib/storyteller";
-  image = "registry.gitlab.com/storyteller-platform/storyteller@${builtins.fromJSON (builtins.readFile ./storyteller-image.json)}";
-  settings = pkgs.writeText "storyteller.json" (
-    builtins.toJSON {
+  dataDir = "${base}/data";
+  secretKeyFile = "${base}/secret-key";
+  ghostStoryKeyFile = "${base}/ghost-story-key";
+in
+{
+  imports = [ inputs.storyteller.nixosModules.storyteller ];
+
+  services.storyteller = {
+    enable = true;
+    # Where the container had its volume. The database stores absolute paths, and the library
+    # watcher's snapshots contain them too, so the service keeps seeing its data here (BindPaths
+    # below) instead of having them rewritten. /data on the host itself stays empty.
+    dataDir = "/data";
+    host = "127.0.0.1";
+    port = 8001;
+    readiumPort = 8002;
+    inherit secretKeyFile;
+    settings = {
       aligner = "ctc";
       ctcEngine = "ctc-server";
       ctcServerUrl = "http://100.87.226.104:8765";
-      ctcServerApiKey_file = "/run/secrets/ghost-story-key";
-    }
-  );
-in
-{
-  virtualisation.podman.enable = true;
-  virtualisation.oci-containers = {
-    backend = "podman";
-    containers.storyteller = {
-      inherit image;
-      ports = [ "127.0.0.1:8001:8001" ];
-      volumes = [
-        "${base}/data:/data"
-        "${base}/secret-key:/run/secrets/storyteller-key:ro"
-        "${base}/ghost-story-key:/run/secrets/ghost-story-key:ro"
-        "${settings}:/run/storyteller.json:ro"
-      ];
-      environment = {
-        STORYTELLER_CONFIG = "/run/storyteller.json";
-        STORYTELLER_SECRET_KEY_FILE = "/run/secrets/storyteller-key";
-      };
+      ctcServerApiKey_file = ghostStoryKeyFile;
     };
+    # The version that Storyteller shows and picks its changelog by, which its images get from the
+    # release tag. Without it, it calls itself 2.14.
+    environment.CI_COMMIT_TAG = "web-v3.0.0-beta.72";
   };
+  systemd.services.storyteller = {
+    requires = [ "storyteller-state.service" ];
+    after = [ "storyteller-state.service" ];
+    serviceConfig.BindPaths = "${dataDir}:/data";
+  };
+
+  systemd.services.storyteller-state = {
+    description = "Prepare Storyteller private state";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [
+      pkgs.coreutils
+      pkgs.openssl
+      pkgs.sqlite
+    ];
+    script = ''
+      umask 077
+      # The service user has to get through here to reach its data and the CTC API key.
+      install -d -m 0750 -o root -g storyteller ${base}
+      if [ ! -d ${dataDir} ]; then
+        install -d -m 0750 -o storyteller -g storyteller ${dataDir}
+      fi
+
+      # Taking over from the container, which ran as uid 1000. `chown -R` changes the directory
+      # itself last, so this runs again if it gets interrupted. To go back to the container, deploy
+      # it again and run `chown -R 1000:1000 ${dataDir}`.
+      if [ "$(stat -c %U ${dataDir})" != storyteller ]; then
+        if [ -s ${dataDir}/storyteller.db ]; then
+          backup=${base}/backups/before-native-$(date +%Y%m%d-%H%M%S).db
+          install -d -m 0700 ${base}/backups
+          sqlite3 -bail ${dataDir}/storyteller.db ".backup '$backup'"
+          echo "Backed up the database to $backup"
+        fi
+        chown -R storyteller:storyteller ${dataDir}
+      fi
+
+      if [ ! -s ${secretKeyFile} ]; then
+        openssl rand -base64 48 > ${secretKeyFile}.tmp
+        mv ${secretKeyFile}.tmp ${secretKeyFile}
+      fi
+      # systemd passes the secret key on, but the server reads the CTC API key itself.
+      test -s ${ghostStoryKeyFile}
+      chown storyteller:storyteller ${ghostStoryKeyFile}
+      chmod 0400 ${ghostStoryKeyFile}
+    '';
+  };
+
   # Serve HTTPS on the tailnet only; Storyteller still authenticates all clients.
   systemd.services.storyteller-serve = {
     description = "Serve Storyteller privately on Tailscale";
     wantedBy = [ "multi-user.target" ];
     wants = [
       "tailscaled.service"
-      "podman-storyteller.service"
+      "storyteller.service"
     ];
     after = [
       "tailscaled.service"
       "tailscaled-autoconnect.service"
-      "podman-storyteller.service"
+      "storyteller.service"
     ];
     # The daemon can be active before it has loaded its tailnet state.
     script = ''
@@ -62,34 +113,7 @@ in
       TimeoutStartSec = "30s";
     };
   };
-  systemd.services.storyteller-state = {
-    description = "Prepare Storyteller private state";
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
-    path = [
-      pkgs.coreutils
-      pkgs.openssl
-    ];
-    script = ''
-      umask 077
-      install -d -m 0700 ${base}
-      install -d -m 0700 -o 1000 -g 1000 ${base}/data
-      if [ ! -s ${base}/secret-key ]; then
-        openssl rand -base64 48 > ${base}/secret-key.tmp
-        chown 1000:1000 ${base}/secret-key.tmp
-        mv ${base}/secret-key.tmp ${base}/secret-key
-      fi
-      test -s ${base}/ghost-story-key
-      chown 1000:1000 ${base}/ghost-story-key
-      chmod 0400 ${base}/ghost-story-key
-    '';
-  };
-  systemd.services.podman-storyteller = {
-    requires = [ "storyteller-state.service" ];
-    after = [ "storyteller-state.service" ];
-  };
+
   # Token lives in the EnvironmentFile on the host; it is never stored in git.
   systemd.services.cloudflared-state = {
     description = "Prepare Cloudflare Tunnel private state";

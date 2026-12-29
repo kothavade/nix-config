@@ -62,6 +62,9 @@
     agenix.inputs.nixpkgs.follows = "nixpkgs";
     # Not following nixpkgs: its binary cache only hits for its own pinned nixpkgs.
     llm-agents.url = "github:numtide/llm-agents.nix";
+    # Native Storyteller/estie packages. Keep the fork's own nixpkgs pin. Not `gitlab:`, whose
+    # archives include the git LFS files, which Nix needed minutes and over 5 GB of memory to unpack.
+    storyteller.url = "git+https://gitlab.com/kothavade/storyteller.git?ref=nix-native&shallow=1";
     no-clown-fiesta-ghostty.url = "github:no-clown-fiesta/no-clown-fiesta.ghostty";
     no-clown-fiesta-ghostty.flake = false;
   };
