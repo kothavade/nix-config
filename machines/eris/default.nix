@@ -2,6 +2,7 @@
 { pkgs, user, ... }:
 {
   imports = [
+    ./email-mcp.nix
     ./hardware-configuration.nix
     ./rex.nix
     ./storyteller.nix
