@@ -2,6 +2,7 @@
 { pkgs, user, ... }:
 {
   imports = [
+    ./claude-remote-control.nix
     ./email-mcp.nix
     ./hardware-configuration.nix
     ./rex.nix

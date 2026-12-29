@@ -39,6 +39,15 @@ Homebrew exits, and the rule expires after one hour if the switch is interrupted
 Each machine needs its own read-only deploy key at `/etc/comin/deploy-key` (root, mode 600):
 `sudo install -d -m700 /etc/comin && sudo ssh-keygen -t ed25519 -N "" -C comin@$(hostname -s) -f /etc/comin/deploy-key && sudo cat /etc/comin/deploy-key.pub | gh repo deploy-key add - -R kothavade/nix-config -t comin@$(hostname -s)`
 
+## Claude Code on eris
+
+`machines/eris/claude-remote-control.nix` keeps `claude remote-control` running as `ved` in
+`~/claude`, so sessions on eris can be started from claude.ai or the Claude app. The account has
+passwordless sudo, so those sessions can become root. The service stays off until you run
+`claude-remote-setup` on eris (as `ved`, no sudo), which signs in and turns it on. Run it again
+when the sign-in expires. `systemctl --user stop claude-remote-control` turns it off until the
+next boot.
+
 Manual escape hatches:
 
 ```sh
