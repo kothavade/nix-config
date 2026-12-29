@@ -39,15 +39,6 @@ Homebrew exits, and the rule expires after one hour if the switch is interrupted
 Each machine needs its own read-only deploy key at `/etc/comin/deploy-key` (root, mode 600):
 `sudo install -d -m700 /etc/comin && sudo ssh-keygen -t ed25519 -N "" -C comin@$(hostname -s) -f /etc/comin/deploy-key && sudo cat /etc/comin/deploy-key.pub | gh repo deploy-key add - -R kothavade/nix-config -t comin@$(hostname -s)`
 
-## Claude Code on eris
-
-`machines/eris/claude-remote-control.nix` keeps `claude remote-control` running as `ved` in
-`~/claude`, so sessions on eris can be started from claude.ai or the Claude app. The account has
-passwordless sudo, so those sessions can become root. The service stays off until you run
-`claude-remote-setup` on eris (as `ved`, no sudo), which signs in and turns it on. Run it again
-when the sign-in expires. `systemctl --user stop claude-remote-control` turns it off until the
-next boot.
-
 Manual escape hatches:
 
 ```sh
@@ -58,3 +49,14 @@ make update   # bump flake inputs locally
 
 The macOS profile includes `nixfmt`. Run `git config core.hooksPath .githooks` once per clone
 to enable the tracked pre-commit hook. Run `nix fmt` to format the whole repository.
+
+## Claude Code on eris
+
+`machines/eris/claude-remote-control.nix` keeps `claude remote-control` running as `ved` in
+`~/claude`, so sessions on eris can be started from claude.ai or the Claude app. The account has
+passwordless sudo, so those sessions can become root. The service stays off until you run
+`claude-remote-setup` on eris (as `ved`, no sudo), which signs in and turns it on. After that it
+starts at boot, restarts when it fails, and moves to newly deployed versions overnight. Only the
+sign-in can't be automated: it lasts a few weeks (`claude auth status --text` shows the date), so
+run the setup again before it ends. `systemctl --user stop claude-remote-control` turns it off
+until the next boot.

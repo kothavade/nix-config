@@ -3,8 +3,9 @@
 #
 # Sessions run as the login user, whose passwordless sudo makes them root-capable. The service is
 # skipped until `claude-remote-setup` has been run once: signing in, enabling Remote Control and
-# trusting the folder all need a person at a terminal. Claude logins also expire after a few weeks;
-# run the setup again then.
+# trusting the folder all need a person at a terminal. Claude logins also expire after a few weeks,
+# using them does not extend them, and Remote Control takes no longer-lived token, so run the setup
+# again before then. `claude auth status --text` shows the date.
 {
   config,
   inputs,
@@ -30,6 +31,8 @@ let
       # shellcheck source=/dev/null
       . /etc/set-environment
       set -u
+      # Lets the nightly check below tell which version is running.
+      echo ${claude} >"$XDG_RUNTIME_DIR/claude-remote-control.version"
       exec ${claude}/bin/claude remote-control --name eris --spawn same-dir
     '';
   };
@@ -100,7 +103,7 @@ in
       StartLimitIntervalSec = 0;
     };
     wantedBy = [ "default.target" ];
-    # A deploy should not kill the session that pushed it. Updates apply at the next restart.
+    # A deploy should not kill the session that pushed it. The nightly check applies updates.
     restartIfChanged = false;
     serviceConfig = {
       ExecStart = "${server}/bin/claude-remote-control";
@@ -113,5 +116,30 @@ in
       # One session running out of memory should not take down the others.
       OOMPolicy = "continue";
     };
+  };
+
+  # Move the server to the deployed version overnight. The restart interrupts any session still at
+  # work, so it only happens when the version has changed. This is a system unit because a deploy
+  # does not start new timers in a user manager that is already running.
+  systemd.services.claude-remote-control-update = {
+    description = "Restart Claude Code Remote Control if its version changed";
+    serviceConfig = {
+      Type = "oneshot";
+      User = user;
+    };
+    script = ''
+      export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+      running="$(cat "$XDG_RUNTIME_DIR/claude-remote-control.version" 2>/dev/null || true)"
+      if [ "$running" != ${claude} ]; then
+        systemctl --user daemon-reload
+        # Leaves the server alone if it is not running.
+        systemctl --user try-restart ${unit}
+      fi
+    '';
+  };
+  systemd.timers.claude-remote-control-update = {
+    wantedBy = [ "timers.target" ];
+    # After reboot-if-needed, which already restarts everything on the nights it reboots.
+    timerConfig.OnCalendar = "*-*-* 04:30:00";
   };
 }
