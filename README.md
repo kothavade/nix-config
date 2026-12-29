@@ -18,6 +18,25 @@ Push to `main`: [comin](https://github.com/nlewo/comin) on every machine pulls i
 within a minute. Push to `testing-<hostname>` to try something on one machine first.
 `comin status` shows what each machine is running.
 
+### Checking a deploy
+
+CI only evaluates, so a green run does not mean a machine built or switched. eris and eos report
+that themselves (`modules/shared/deploy-report.nix`): within about two minutes of a deploy ending,
+each commits the outcome to its own branch of the private repo `kothavade/deploy-reports`.
+
+```sh
+gh api 'repos/kothavade/deploy-reports/contents/report.json?ref=eris' -H 'Accept: application/vnd.github.raw'
+```
+
+A commit is live on a machine when `result` is `ok` and `running_commit` is that commit or a later
+one. Otherwise `result` says what stopped it, with the reason in `error` and in `log.txt` beside it.
+`not on the latest commit` that lasts means comin skipped the commit. Nothing new at all means the
+machine is off, offline or still building. `services` holds the state of the services listed in
+`deployReport.services`.
+
+To add a machine, register its host key and set `deployReport.enable`:
+`gh repo deploy-key add /etc/ssh/ssh_host_ed25519_key.pub -R kothavade/deploy-reports --allow-write -t $(hostname -s)`
+
 Inputs are bumped weekly by CI (`.github/workflows/update-flake-lock.yml`), which commits to
 `main` only if every machine still evaluates and comin's Darwin activation tests pass.
 

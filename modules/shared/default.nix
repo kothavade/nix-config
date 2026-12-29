@@ -1,6 +1,9 @@
 { user, ... }:
 {
-  imports = [ ./comin.nix ];
+  imports = [
+    ./comin.nix
+    ./deploy-report.nix
+  ];
 
   nix = {
     settings = {

@@ -9,6 +9,14 @@
     ./storyteller.nix
   ];
 
+  deployReport.services = [
+    "storyteller.service"
+    "storyteller-serve.service"
+    "cloudflared-storyteller.service"
+    "podman-email-mcp.service"
+    "tailscaled.service"
+  ];
+
   boot.tmp.cleanOnBoot = true;
   zramSwap.enable = true;
 

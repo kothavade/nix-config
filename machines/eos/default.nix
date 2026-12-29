@@ -6,6 +6,13 @@ _: {
   ];
   # Native qBittorrent and Mousehole are the active book worker.
 
+  deployReport.services = [
+    "estie"
+    "eos-native-qbittorrent"
+    "eos-native-mousehole"
+    "tailscaled"
+  ];
+
   homebrew.casks = [ "middleclick" ];
 
   # Open-source tailscaled (not the GUI app), since only it can act as a Tailscale SSH server.
