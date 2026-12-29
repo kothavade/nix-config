@@ -1,0 +1,1556 @@
+diff --git a/.gitignore b/.gitignore
+index 8d054daff..370a387dd 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -35,6 +35,10 @@ devenv.local.yaml
+ .devenv
+ /.devenv-initialized
+ 
++# nix build output symlinks
++/result
++/result-*
++
+ # An option to put data not in the root repo directory
+ /dev-data/
+ /data/
+diff --git a/.gitlab-ci.yml b/.gitlab-ci.yml
+index e01551a6b..3287691ba 100644
+--- a/.gitlab-ci.yml
++++ b/.gitlab-ci.yml
+@@ -13,6 +13,7 @@ include:
+   - local: ".gitlab/ci/base-images.yml"
+   - local: ".gitlab/ci/prerelease.yml"
+   - local: ".gitlab/ci/bump-versions.yml"
++  - local: ".gitlab/ci/update-nix-deps.yml"
+   - local: ".gitlab/ci/publish-web.yml"
+   - local: ".gitlab/ci/publish-estie.yml"
+   - local: ".gitlab/ci/publish-tauri.yml"
+diff --git a/.gitlab/ci/update-nix-deps.yml b/.gitlab/ci/update-nix-deps.yml
+new file mode 100644
+index 000000000..23c0b17d1
+--- /dev/null
++++ b/.gitlab/ci/update-nix-deps.yml
+@@ -0,0 +1,33 @@
++# Opens a merge request when a change on main makes the hashes in nix/ outdated.
++
++update-nix-deps:
++  stage: prerelease
++  image: nixos/nix:latest
++  variables:
++    BRANCH: ci/update-nix-deps
++  rules:
++    - if:
++        $CI_PROJECT_PATH == "storyteller-platform/storyteller" &&
++        $CI_COMMIT_BRANCH == "main"
++      changes:
++        - .yarnrc.yml
++        - flake.lock
++        - libraries/mlx-audio/package.json
++        - nix/**/*
++        - yarn.lock
++  script:
++    - git config --global --add safe.directory "$CI_PROJECT_DIR"
++    - nix/update-deps-hash.sh
++    - |
++      if git diff --quiet -- nix; then
++        echo "All hashes are up to date."
++        exit 0
++      fi
++    - git config user.name "Storyteller CI"
++    - git config user.email "ci@storyteller-platform.dev"
++    - git checkout -B "$BRANCH"
++    - git commit -m "Update Nix hashes" -- nix
++    - git push --force -o merge_request.create -o merge_request.target=main -o
++      merge_request.title="Update Nix hashes" -o merge_request.label=nix
++      "https://ci-push-tag-token:${CI_PUSH_TAG_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
++      "$BRANCH"
+diff --git a/.yarn/versions/039eb7fd.yml b/.yarn/versions/039eb7fd.yml
+new file mode 100644
+index 000000000..f44614be8
+--- /dev/null
++++ b/.yarn/versions/039eb7fd.yml
+@@ -0,0 +1,2 @@
++declined:
++  - "@storyteller-platform/docs"
+diff --git a/applications/docs/docs/nix.md b/applications/docs/docs/nix.md
+new file mode 100644
+index 000000000..732840f73
+--- /dev/null
++++ b/applications/docs/docs/nix.md
+@@ -0,0 +1,159 @@
++---
++title: Nix
++---
++
++The
++[Storyteller repository](https://gitlab.com/storyteller-platform/storyteller) is
++a Nix flake, with packages and modules for running Storyteller without Docker:
++
++- `storyteller-server` is the Storyteller server. It has a module for
++  [NixOS](https://nixos.org) and for
++  [nix-darwin](https://github.com/nix-darwin/nix-darwin).
++- `estie` is the command-line application that can
++  [transcribe books on another machine](./tut-offloading.mdx). It has a module
++  for nix-darwin.
++
++Both support `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.
++
++There is no binary cache, so your machine builds the packages itself. That
++downloads about 3 GB of dependencies.
++
++## Storyteller server
++
++Add Storyteller to the inputs of your flake, and import the module:
++
++```nix title="flake.nix"
++{
++  inputs = {
++    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
++    # To use a specific version, add its tag: &ref=refs/tags/web-v3.0.0
++    storyteller.url = "git+https://gitlab.com/storyteller-platform/storyteller.git?shallow=1";
++  };
++
++  outputs =
++    { nixpkgs, storyteller, ... }:
++    {
++      nixosConfigurations.my-server = nixpkgs.lib.nixosSystem {
++        modules = [
++          ./configuration.nix
++          storyteller.nixosModules.storyteller
++        ];
++      };
++    };
++}
++```
++
++On macOS, import `storyteller.darwinModules.storyteller` instead. The options
++are the same, except that `openFirewall` only exists on NixOS.
++
++A `gitlab:` URL works too, but downloads 2 GB of files from Git LFS that the
++packages don't use.
++
++```nix title="configuration.nix"
++{
++  services.storyteller = {
++    enable = true;
++    secretKeyFile = "/run/secrets/storyteller-secret-key";
++    # Only this machine can connect by default.
++    host = "0.0.0.0";
++    openFirewall = true;
++  };
++}
++```
++
++`secretKeyFile` has to contain [a secure key](./self-hosting.md#secrets). Don't
++use `pkgs.writeText` or a file from your configuration, since everything in the
++Nix store can be read by every user. On macOS, the `_storyteller` user has to be
++able to read the file.
++
++The database, books, and logs are stored in `/var/lib/storyteller`. Set
++`dataDir` to use a different directory.
++
++### Settings
++
++`services.storyteller.settings` takes the same keys as a
++[configuration file](./self-hosting.md#declarative-configuration), and
++`services.storyteller.environment` sets
++[environment variables](./self-hosting.md#additional-env-variables-for-configuration):
++
++```nix
++{
++  services.storyteller = {
++    settings = {
++      libraryName = "My Library";
++      smtpPassword_file = "/run/secrets/smtp-password";
++    };
++    environment.STORYTELLER_LOG_LEVEL = "debug";
++  };
++}
++```
++
++### Importing books from other directories
++
++On NixOS, the server can read every directory that its user has access to, but
++only write to `dataDir`. If it should also change files somewhere else, allow
++that explicitly:
++
++```nix
++{
++  systemd.services.storyteller.serviceConfig.ReadWritePaths = [ "/srv/books" ];
++}
++```
++
++### GPU acceleration
++
++On Macs with Apple Silicon, transcription uses the GPU by default.
++
++On NixOS, set `hardware.graphics.enable = true`, and select `webgpu` as the
++device in the ["Processing" settings](./settings.md). It works with most GPUs on
++`x86_64-linux`. The packages don't support CUDA.
++
++### Moving from Docker
++
++This only works on NixOS. The database contains absolute paths, which start with
++`/data` in the container. The service can keep using them if its data directory
++is mounted there:
++
++```nix
++{
++  services.storyteller.dataDir = "/data";
++  systemd.services.storyteller.serviceConfig.BindPaths = "/srv/storyteller:/data";
++}
++```
++
++1. Stop the container, and make a copy of its data directory.
++2. Put the secret key that the container used in
++   `services.storyteller.secretKeyFile`. Otherwise, everyone is logged out and
++   saved passwords and API keys can't be decrypted.
++3. Switch to a configuration with the options above. Replace `/srv/storyteller`
++   with the directory that was mounted in the container.
++4. Run `chown -R storyteller:storyteller /srv/storyteller`, and restart
++   `storyteller.service`.
++
++## Estie server
++
++The nix-darwin module runs `estie serve` on a Mac:
++
++```nix
++{
++  imports = [ inputs.storyteller.darwinModules.estie ];
++
++  services.estie = {
++    enable = true;
++    host = "0.0.0.0";
++    apiKeyFile = "/run/secrets/estie-api-key";
++  };
++}
++```
++
++Then enter the address and API key in the settings of Storyteller, like in
++[Offloading transcription](./tut-offloading.mdx#configuring-storyteller).
++
++`apiKeyFile` has to be readable by the `_estie` user. Logs are written to
++`/var/lib/estie/estie.log`.
++
++On Linux, run `estie` directly:
++
++```bash
++nix run "git+https://gitlab.com/storyteller-platform/storyteller.git?shallow=1#estie" -- serve --help
++```
+diff --git a/applications/docs/docs/self-hosting.md b/applications/docs/docs/self-hosting.md
+index 3b64ee621..4b957c843 100644
+--- a/applications/docs/docs/self-hosting.md
++++ b/applications/docs/docs/self-hosting.md
+@@ -87,6 +87,11 @@ database files and any uploaded or aligned book files will be stored in
+ 
+ ---
+ 
++If you use NixOS or nix-darwin, you can also
++[run Storyteller without Docker](./nix.md).
++
++---
++
+ ## Docker Compose
+ 
+ It's nice that it's so easy to get Storyteller running (just two commands!), but
+diff --git a/applications/docs/docs/tut-offloading.mdx b/applications/docs/docs/tut-offloading.mdx
+index 7c029a816..e0e15efc8 100644
+--- a/applications/docs/docs/tut-offloading.mdx
++++ b/applications/docs/docs/tut-offloading.mdx
+@@ -37,6 +37,13 @@ introduced in Storyteller v3. For those on Storyteller v2, see
+ We will run a small server on your machine of choice which allows Storyteller to
+ use your machine to do transcription (and more in the future!)
+ 
++:::tip
++
++If you use nix-darwin, there is [a module for `estie`](./nix.md#estie-server)
++that does all of this.
++
++:::
++
+ ## Prerequisites
+ 
+ <Tabs groupId="operating-systems">
+diff --git a/applications/docs/sidebars.json b/applications/docs/sidebars.json
+index 71a5c2d35..6ebf078c9 100644
+--- a/applications/docs/sidebars.json
++++ b/applications/docs/sidebars.json
+@@ -4,7 +4,7 @@
+     {
+       "type": "category",
+       "label": "Installation",
+-      "items": ["resources", "self-hosting", "gpu"]
++      "items": ["resources", "self-hosting", "nix", "gpu"]
+     },
+     {
+       "type": "category",
+diff --git a/flake.lock b/flake.lock
+new file mode 100644
+index 000000000..7f7ebff30
+--- /dev/null
++++ b/flake.lock
+@@ -0,0 +1,27 @@
++{
++  "nodes": {
++    "nixpkgs": {
++      "locked": {
++        "lastModified": 1798271609,
++        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
++        "owner": "NixOS",
++        "repo": "nixpkgs",
++        "rev": "08188e72276848880a783b2a36619fe3766f3173",
++        "type": "github"
++      },
++      "original": {
++        "owner": "NixOS",
++        "ref": "nixos-unstable",
++        "repo": "nixpkgs",
++        "type": "github"
++      }
++    },
++    "root": {
++      "inputs": {
++        "nixpkgs": "nixpkgs"
++      }
++    }
++  },
++  "root": "root",
++  "version": 7
++}
+diff --git a/flake.nix b/flake.nix
+new file mode 100644
+index 000000000..df5e1b28d
+--- /dev/null
++++ b/flake.nix
+@@ -0,0 +1,51 @@
++{
++  description = "Storyteller — a platform for immersive reading with synced audiobooks and ebooks";
++
++  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
++
++  outputs =
++    { self, nixpkgs }:
++    let
++      inherit (nixpkgs) lib;
++
++      forAllSystems =
++        f:
++        lib.genAttrs [
++          "x86_64-linux"
++          "aarch64-linux"
++          "aarch64-darwin"
++        ] (system: f nixpkgs.legacyPackages.${system});
++
++      # The modules take `self` as their first argument, for the default package.
++      importModule = path: lib.modules.importApply path self;
++    in
++    {
++      packages = forAllSystems (pkgs: {
++        estie = pkgs.callPackage ./nix/estie/package.nix { };
++        storyteller-server = pkgs.callPackage ./nix/package.nix { };
++      });
++
++      nixosModules.storyteller = importModule ./nix/module.nix;
++
++      darwinModules = {
++        estie = importModule ./nix/estie/darwin-module.nix;
++        storyteller = importModule ./nix/darwin-module.nix;
++      };
++
++      checks = forAllSystems (
++        pkgs:
++        self.packages.${pkgs.stdenv.hostPlatform.system}
++        // {
++          format = pkgs.runCommand "check-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
++            nixfmt --check ${./flake.nix} $(find ${./nix} -name '*.nix')
++            touch $out
++          '';
++        }
++        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
++          nixos = pkgs.testers.runNixOSTest (importModule ./nix/test.nix);
++        }
++      );
++
++      formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
++    };
++}
+diff --git a/nix/darwin-module.nix b/nix/darwin-module.nix
+new file mode 100644
+index 000000000..8375f77dd
+--- /dev/null
++++ b/nix/darwin-module.nix
+@@ -0,0 +1,71 @@
++self:
++{ config, lib, ... }:
++
++let
++  cfg = config.services.storyteller;
++  createUser = cfg.user == "_storyteller";
++  createGroup = cfg.group == "_storyteller";
++in
++{
++  imports = [ (lib.modules.importApply ./module-options.nix self) ];
++
++  options.services.storyteller = {
++    user = lib.mkOption { default = "_storyteller"; };
++    group = lib.mkOption { default = "_storyteller"; };
++  };
++
++  config = lib.mkIf cfg.enable {
++    users.users = lib.mkIf createUser {
++      _storyteller = {
++        uid = lib.mkDefault 537;
++        gid = lib.mkIf createGroup config.users.groups._storyteller.gid;
++        # nix-darwin can't change this later, so it doesn't depend on dataDir.
++        home = "/var/empty";
++        shell = "/usr/bin/false";
++        description = "System user for Storyteller";
++      };
++    };
++    users.groups = lib.mkIf createGroup {
++      _storyteller = {
++        gid = lib.mkDefault 537;
++        description = "System group for Storyteller";
++      };
++    };
++    users.knownUsers = lib.mkIf createUser [ "_storyteller" ];
++    users.knownGroups = lib.mkIf createGroup [ "_storyteller" ];
++
++    # Users are created before this runs, and the daemon is loaded after it.
++    system.activationScripts.launchd.text = lib.mkBefore ''
++      install -d -m 0750 ${
++        lib.escapeShellArgs [
++          "-o"
++          cfg.user
++          "-g"
++          cfg.group
++          cfg.dataDir
++        ]
++      }
++    '';
++
++    # A daemon rather than an agent, so that it runs without anyone logged in.
++    launchd.daemons.storyteller = {
++      command = lib.getExe cfg.package;
++      environment = {
++        # Speech models are stored in ~/Library/Application Support/ghost-story.
++        HOME = cfg.dataDir;
++        STORYTELLER_SECRET_KEY_FILE = cfg.secretKeyFile;
++      }
++      // cfg.environment;
++      serviceConfig = {
++        UserName = cfg.user;
++        GroupName = cfg.group;
++        KeepAlive = true;
++        RunAtLoad = true;
++        Umask = 23; # 0027
++        # The server also writes rotated logs to ${cfg.dataDir}/logs. This file
++        # is only useful if it can't start.
++        StandardErrorPath = "${cfg.dataDir}/launchd.log";
++      };
++    };
++  };
++}
+diff --git a/nix/estie/darwin-module.nix b/nix/estie/darwin-module.nix
+new file mode 100644
+index 000000000..09a7f0345
+--- /dev/null
++++ b/nix/estie/darwin-module.nix
+@@ -0,0 +1,145 @@
++self:
++{
++  config,
++  lib,
++  pkgs,
++  ...
++}:
++
++let
++  cfg = config.services.estie;
++  stateDir = "/var/lib/estie";
++  createUser = cfg.user == "_estie";
++in
++{
++  options.services.estie = {
++    enable = lib.mkEnableOption "the estie server, which transcribes books for Storyteller";
++
++    package = lib.mkOption {
++      type = lib.types.package;
++      default = self.packages.${pkgs.stdenv.hostPlatform.system}.estie;
++      defaultText = lib.literalExpression "storyteller.packages.\${pkgs.stdenv.hostPlatform.system}.estie";
++      description = "The estie package to use.";
++    };
++
++    host = lib.mkOption {
++      type = lib.types.str;
++      default = "127.0.0.1";
++      example = "0.0.0.0";
++      description = "Address to listen on.";
++    };
++
++    port = lib.mkOption {
++      type = lib.types.port;
++      default = 8765;
++      description = "Port to listen on.";
++    };
++
++    device = lib.mkOption {
++      type = lib.types.str;
++      default = "mlx";
++      description = "Device to run inference on.";
++    };
++
++    apiKeyFile = lib.mkOption {
++      type = lib.types.externalPath;
++      example = "/run/secrets/estie-api-key";
++      description = ''
++        File containing the API key that clients have to send. It has to be
++        readable by {option}`services.estie.user`.
++      '';
++    };
++
++    user = lib.mkOption {
++      type = lib.types.str;
++      default = "_estie";
++      description = ''
++        User to run estie as. Only created if left at the default. Any other
++        user needs a home directory in {option}`users.users`, because speech
++        models are stored there.
++      '';
++    };
++
++    logFile = lib.mkOption {
++      type = lib.types.path;
++      default = "${stateDir}/estie.log";
++      description = "File that output is logged to. Its directory has to be writable by {option}`services.estie.user`.";
++    };
++
++    extraFlags = lib.mkOption {
++      type = lib.types.listOf lib.types.str;
++      default = [ ];
++      example = [ "--cache-size=20" ];
++      description = "Additional command-line flags for `estie serve`.";
++    };
++
++    command = lib.mkOption {
++      type = lib.types.str;
++      readOnly = true;
++      default = lib.escapeShellArgs (
++        [
++          (lib.getExe cfg.package)
++          "serve"
++          "--host"
++          cfg.host
++          "--port"
++          cfg.port
++          "--device"
++          cfg.device
++        ]
++        ++ cfg.extraFlags
++      );
++      defaultText = lib.literalMD "`estie serve` with the options above";
++      description = "Command that starts the server, for use in a custom launchd script.";
++    };
++  };
++
++  config = lib.mkIf cfg.enable {
++    assertions = [
++      {
++        assertion = (config.users.users.${cfg.user}.home or null) != null;
++        message = "services.estie.user is set to ${cfg.user}, so users.users.${cfg.user}.home has to be set too.";
++      }
++    ];
++
++    users = lib.mkIf createUser {
++      users._estie = {
++        uid = lib.mkDefault 536;
++        gid = lib.mkDefault config.users.groups._estie.gid;
++        home = stateDir;
++        shell = "/usr/bin/false";
++        description = "System user for estie";
++      };
++      groups._estie = {
++        gid = lib.mkDefault 536;
++        description = "System group for estie";
++      };
++      knownUsers = [ "_estie" ];
++      knownGroups = [ "_estie" ];
++    };
++
++    # Users are created before this runs, and the daemon is loaded after it.
++    system.activationScripts.launchd.text = lib.mkBefore ''
++      install -d -m 0750 -o ${lib.escapeShellArg cfg.user} ${stateDir}
++    '';
++
++    # A daemon rather than an agent, so that it runs without anyone logged in.
++    launchd.daemons.estie = {
++      script = ''
++        set -e
++        ESTIE_API_KEY=$(< ${lib.escapeShellArg cfg.apiKeyFile})
++        export ESTIE_API_KEY
++        exec ${cfg.command}
++      '';
++      # Speech models are stored in ~/Library/Application Support/ghost-story.
++      environment.HOME = config.users.users.${cfg.user}.home;
++      serviceConfig = {
++        UserName = cfg.user;
++        KeepAlive = true;
++        RunAtLoad = true;
++        StandardErrorPath = cfg.logFile;
++        StandardOutPath = cfg.logFile;
++      };
++    };
++  };
++}
+diff --git a/nix/estie/package.nix b/nix/estie/package.nix
+new file mode 100644
+index 000000000..9eef82851
+--- /dev/null
++++ b/nix/estie/package.nix
+@@ -0,0 +1,117 @@
++{
++  lib,
++  stdenv,
++  callPackage,
++  nodejs_26,
++  yarn-berry_4,
++  jq,
++  makeBinaryWrapper,
++  versionCheckHook,
++  ffmpeg-headless,
++  vulkan-loader,
++}:
++
++let
++  workspace = callPackage ../workspace.nix { };
++
++  mlxAudio = callPackage ../mlx-audio.nix { };
++
++  workspaceDirs = lib.escapeShellArgs (workspace.workspaceClosure "estie");
++in
++stdenv.mkDerivation {
++  pname = "estie";
++  inherit (workspace.readManifest "applications/estie") version;
++
++  src = workspace.workspaceSource "estie" { };
++
++  inherit (workspace) postPatch offlineCache missingHashes;
++
++  nativeBuildInputs = [
++    nodejs_26
++    yarn-berry_4
++    yarn-berry_4.yarnBerryConfigHook
++    jq
++    makeBinaryWrapper
++  ];
++
++  # Every native dependency comes with prebuilt binaries.
++  env.YARN_ENABLE_SCRIPTS = "0";
++
++  buildPhase = ''
++    runHook preBuild
++
++    yarn workspaces foreach -Rpt --from estie run build
++
++    # Point the workspaces at their build output, like `yarn npm publish` does.
++    for dir in ${workspaceDirs}; do
++      jq '. + (.publishConfig // {} | del(.access))' $dir/package.json > package.json.tmp
++      mv package.json.tmp $dir/package.json
++    done
++
++    # Drop everything that is only needed at build time.
++    YARN_IGNORE_PATH=1 yarn workspaces focus --production estie
++
++    runHook postBuild
++  '';
++
++  installPhase = ''
++    runHook preInstall
++
++    root=$out/lib/estie
++    mkdir -p $root
++    cp -r node_modules $root/
++    for dir in ${workspaceDirs}; do
++      mkdir -p $root/$dir
++      cp -r $dir/package.json $dir/dist $root/$dir/
++      [ ! -d $dir/node_modules ] || cp -r $dir/node_modules $root/$dir/
++    done
++
++    # onnxruntime-node ships binaries for every platform, and transformers.js
++    # only uses onnxruntime-web in browsers.
++    onnxBin=$root/node_modules/onnxruntime-node/bin/napi-v6
++    find $onnxBin -mindepth 2 -maxdepth 2 \
++      ! -path "$onnxBin/${stdenv.hostPlatform.node.platform}/${stdenv.hostPlatform.node.arch}" \
++      -exec rm -r {} +
++    rm -rf $root/node_modules/onnxruntime-web
++  ''
++  + lib.optionalString stdenv.hostPlatform.isDarwin ''
++    tar -xzf ${mlxAudio} -C $root/libraries/mlx-audio --strip-components=1 package/prebuilds
++  ''
++  + ''
++
++    # Remove links to workspaces that weren't installed.
++    find $root -xtype l -delete
++
++    makeWrapper ${lib.getExe nodejs_26} $out/bin/estie \
++      --add-flags $root/applications/estie/dist/bin.js \
++      --prefix PATH : ${
++        lib.makeBinPath [ ffmpeg-headless ]
++      } ${lib.optionalString stdenv.hostPlatform.isLinux "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ vulkan-loader ]}"}
++
++    runHook postInstall
++  '';
++
++  # Stripping would invalidate the signature of the Metal binding.
++  dontStrip = true;
++
++  # Used by nix/update-deps-hash.sh.
++  passthru = {
++    inherit (workspace) lockfiles;
++    inherit mlxAudio;
++  };
++
++  doInstallCheck = true;
++  nativeInstallCheckInputs = [ versionCheckHook ];
++
++  meta = {
++    description = "Command-line application for aligning audiobooks and EPUBs";
++    homepage = "https://gitlab.com/storyteller-platform/storyteller/-/tree/main/applications/estie";
++    license = lib.licenses.gpl3Only;
++    mainProgram = "estie";
++    platforms = [
++      "x86_64-linux"
++      "aarch64-linux"
++      "aarch64-darwin"
++    ];
++  };
++}
+diff --git a/nix/missing-hashes.json b/nix/missing-hashes.json
+new file mode 100644
+index 000000000..d28b3dd46
+--- /dev/null
++++ b/nix/missing-hashes.json
+@@ -0,0 +1,89 @@
++{
++  "@esbuild/darwin-arm64@npm:0.28.0": "09ecf7709c8d86f35624fa9d3475ccb3d1beb9704ddfd71b71adcefc23c3aa8ab95263542bbca52cb0d50f23cf831f468968978969184e1da00dc84cd8c61953",
++  "@esbuild/darwin-arm64@npm:0.28.2": "eaddd98934ea667dd0573a87376a77ed38d5256e8976a9f9d2612c22d795b08dc08015fe5b57dccca67b91578a7defd27bad1864a6feb4b39e1773dd837033a6",
++  "@esbuild/linux-arm64@npm:0.28.0": "589f88f21542ff9822fee3f6130051f19e19ec6714abc48d39795b201585c4f0e8dac42ec10a3e61521a4ad499abad5b3a8a8424d871ff5f464b86ba1bae8a65",
++  "@esbuild/linux-arm64@npm:0.28.2": "2a9c1a66a43bfcf36105f7dac5f9c169237b3b18463d822d7278c52b8414483e66f9ea669f8c49dab39af2dd91dfefa8c93943fc7e91c770d44dda09f6824923",
++  "@esbuild/linux-x64@npm:0.28.0": "cde673ae0b9945bdc665c68b2df7ebe39d37bcd388c8e607ed4d369e7b6123ecdf3d1feb097ae13403d83c15952cb952d16f96146fa1a52405f09ec0e438d0f6",
++  "@esbuild/linux-x64@npm:0.28.2": "5e2ebf6534f2eaba70d67906aedc59ae84d763b07af9738a2a45adb44bd51ec2298dc94d2447e9d60dee8f6e2d58e137bd0f7e53435436f123bda1cfcf2fd0ce",
++  "@img/sharp-darwin-arm64@npm:0.34.3": "c5ed848f3cecaced50be6d1805cfb23586299f119a9917880c3f590b7ddd54b930e493c73480d13452503101168f92a0dc85ccc5b19b330470a5fe69e1fcf206",
++  "@img/sharp-darwin-arm64@npm:0.35.4": "52c77ee47d7d6c32887e2f08d97a961c566971a34a25b5aecb30868cfecb1c18afbe3b8bd72e3a3935d985a4825b9cfac6632c8b53296925c67a571e175bb47c",
++  "@img/sharp-libvips-darwin-arm64@npm:1.2.0": "35d0d475da11fdfd7f5b5f7f1de4376ac04de6d6e0879833f71b2fa305b9d58c96ee464cf234060506ef9b1e2eabe5c09c302e818f8899b2ced1fcb7f85c01eb",
++  "@img/sharp-libvips-darwin-arm64@npm:1.3.3": "1738d859a9687a08f97b1bc6b6be243480bb4db206e21a0887e5370b82b5d87b9f84c74aae42eb5f8098594fc8ece81e484407beac2cdd43b8b99ddae0f9eadc",
++  "@img/sharp-libvips-linux-arm64@npm:1.2.0": "ec53e3e62c9351e28ea0e4c26a1d8ab257ac003e8184b1757b79c2a240baecec2452e0dbca08c8227fd01c498801c428230261fdb86198e873e07347d741c3c7",
++  "@img/sharp-libvips-linux-arm64@npm:1.3.3": "54228100deec5c4b3ddf387bbffa6a0c2effe58ba0f11a818c46bd42969f451e8052b795cfda69b62165d5e84b58497d13ff740e5f6be9f04631ba306ec0641d",
++  "@img/sharp-libvips-linux-x64@npm:1.2.0": "ca342d07d1f0d22559f26bdcc0354f87a845ef19c69c22e37d9e23d71de15159f50d01183e8e7ea75e0ccfb6c7be9406741414a1f3534ec4aba10e51f0d7dffd",
++  "@img/sharp-libvips-linux-x64@npm:1.3.3": "28e96619467d9f6ab252a952abc0bcd3522ac3af37d29a090f548cfb4cfc7c4efb1a62a1018e07c65fcdb149ca56efda5ec65cf99ad018afd20caaef55684665",
++  "@img/sharp-linux-arm64@npm:0.34.3": "3e8d53f54789b3d98dc14bf696917ff50f8c8c355aedc0dc90890ca764259bafec7390eabe262ce843eab8b74e0c128858128ce614e0b85dcba28d6b9ce3ea3f",
++  "@img/sharp-linux-arm64@npm:0.35.4": "dad40c7ed953db7852b4e133bd22c2d9fee6503b293a14ee944a4a76e7d5545d7753d1e2f310411ab909f8a01d8c47528c689271ee03bd038b1ff6d7de24c9ac",
++  "@img/sharp-linux-x64@npm:0.34.3": "a370c04ca6d4145e6d6529d84b133d80e88d408e4483ba168e5993e5b4c0cbd2db57d4e53aca0bfa43320b571ff8bd70c22d8d7f5fadb5e5df1ded91393ae71d",
++  "@img/sharp-linux-x64@npm:0.35.4": "ca5bfa4d7f7026e8e53bfbbb1755986814f06197ed2a1c8fd42641703e34d2468f666b3b88c75fe92f0177ae1710855b057cbd8c678622afc4a6a2773a524182",
++  "@napi-rs/nice-darwin-arm64@npm:1.1.1": "733a2d0b606efb52d5532c9a00c54e8c664ecb794fba302c14055d0145baa02b5a50459ef07c171416a5f941e2779cef7406181df7e7969f978ee1d1fdcf2b5f",
++  "@napi-rs/nice-linux-arm64-gnu@npm:1.1.1": "9477d397afb1df69647adb449c0d05300a99abf6038a3e2eb63307908375b9a6fa271fe5f7ed211b1b55e87dd9c6ce25f41a6f0f270fa45af13a3a84f546be72",
++  "@napi-rs/nice-linux-x64-gnu@npm:1.1.1": "d5ce16822498a12d29c59d5aaa5af4346bb9394d45342706392c2e27915dea9cb37692f0c7fc69dab8c65d31556dec851d631a8d557598bc32d57c3788835dc6",
++  "@next/swc-darwin-arm64@npm:16.3.8": "4b9e408b29f4127bb16ca488ec860b4b6c112cd08fea0b586c30b771dde900057b083a04f1a4e911344f2326abaa58c93dc46242d57f34aea6110058106e8522",
++  "@next/swc-linux-arm64-gnu@npm:16.3.8": "88cb0352fd53aac62d8cad6409b26bb23b7c7145b51bdc402795c7ffdcebf05d1a6195283a7f26fc03bec701a14e3219ae3188e5bf8fae2ecd09104b5317d40e",
++  "@next/swc-linux-x64-gnu@npm:16.3.8": "66b89c5558017dc452411b7101cd929b9b47569063e6f18acdb2b92270605007cbd37f8055339aea92f22a6bf231643990d5f9c5668cf0cd077f8c997a301e60",
++  "@node-rs/crc32-darwin-arm64@npm:1.10.6": "a0a7bf6211eecc400a92453152f53a20d8b8d501ae132abcc6c327a69f5f526171522a8f09aebc377ea84b8909ed66faaacd901b4b9bd0ffa186c691f40e4acc",
++  "@node-rs/crc32-linux-arm64-gnu@npm:1.10.6": "973156bb30eefbf941aa17951e80cf3969f127574ca8f92e02bf12c5239967efc5186f8c50e6704aa3863359599bb0ba6e44a192cdf1b72367b4b6b46f684d87",
++  "@node-rs/crc32-linux-x64-gnu@npm:1.10.6": "c93b8c38c59ecc7d0c7b63cb8a40118c29d3ad03aaefc031927b42dd6d1aba5465c94a564bbaf1c04a2d3dffe6b4d6767221284c87ad4abbc19cd1ca9687bf6d",
++  "@node-rs/xxhash-darwin-arm64@npm:1.7.6": "45c49e2c9d9d165b76c7bdca733de8b1d4ba2385712bd4121600a6ae33ba3dd62eec7250787fd3908d79430814531eb2a5358656dea21c577fc21ab8341ef2c9",
++  "@node-rs/xxhash-linux-arm64-gnu@npm:1.7.6": "a91371dc3fc9525b2495dc55f8282484d55a49dfd09d9265ea010e23c94ea5f4f32386f22dcc443f4993908d6fc6248540867122a160db4f450cc04f0e281e3f",
++  "@node-rs/xxhash-linux-x64-gnu@npm:1.7.6": "c6f16510202e9691546e1815b162da9f93cecafb908454d812e795750db506444bec4d2a5ecd10dac9ae7fb4c50661c9e08de874b9da8b4783aa00eb6bafb081",
++  "@oxfmt/binding-darwin-arm64@npm:0.79.0": "5c7643fa050082d97b1ceda45fb7496394549453478b2107008526e0e944d317d2b6d1f1ab5da9c0a2e54022e5e5e45d995d1260a55bb64cb23c68440e72bf8b",
++  "@oxfmt/binding-linux-arm64-gnu@npm:0.79.0": "02f8e20a4e28785e294f3ae4542ae9b26a7a35e12c858b3b259cc0ea21a02e0a8a4cceedc0d889f3f91c2c09ff0b67a9fd4933c3163e18a7265d37bc125cfbce",
++  "@oxfmt/binding-linux-x64-gnu@npm:0.79.0": "ca0d18e7352d8101d6811e3436dc0940ff919f71875b89ae38151d52a92ae2ae0eda538607137587265c8df1e82ceb10d4764fe011993f119cf1e8dce7e5f55d",
++  "@oxlint/binding-darwin-arm64@npm:1.94.0": "e6a7d5ed9e13c28b82f250209d87f53b7d93cc484f76a7d829ac50b90631b0aaf47e8a5bbf3331cac60b3b70bba40ce6d01a6edb238d412b5644f9f823a0074e",
++  "@oxlint/binding-linux-arm64-gnu@npm:1.94.0": "1a6de73761f880351fc2cec2d5a89f49217ad2ed925e0b4aaaa0dc23473baad64617decac48240e89dbc887665664b86fb4afb6963daab1488cb19b8c79b918e",
++  "@oxlint/binding-linux-x64-gnu@npm:1.94.0": "af4c999ea5cfe49bacd275d4031acf48653b5126bf93376e2f0bb047c68870cab76f7bc595e7234894f212d653008252aaf20c57edc863f81cebf88dfc5e1106",
++  "@parcel/watcher-darwin-arm64@npm:2.5.1": "973c7ef3c94608da9cd1b20b18b9a7de2fb46fe44553731fe372b640de524491976150d0845f3d5953b74ed8ea469cb8d18a48651d0e5fb82f549a6b46b54f79",
++  "@parcel/watcher-darwin-arm64@npm:2.5.6": "c14a4ed0df71b90011b43da24994af9fc52c6dd604e80371227fc8afb0bf8a8ea83de933d881b98cb1f05ae6d3d73461718db1ae1ecba4509284be2449a25c14",
++  "@parcel/watcher-linux-arm64-glibc@npm:2.5.1": "562231feb159a294752378bebecc69a2d33366a9d877835844578799f8536398006e0e570849f9e2db04085a3ea82131459cd10fd6b42dea10cd73bd0c9ca13e",
++  "@parcel/watcher-linux-arm64-glibc@npm:2.5.6": "1fb156d6490055beda0119b1f7cac2187d74aa91d16826cd18e5ec4a742d8bb11a24005299e97f16b25d497e97144f4e39dde130411329c0d3852675d00dfb41",
++  "@parcel/watcher-linux-x64-glibc@npm:2.5.1": "425e557991fde5092d6a9e20be71810600415e5fa157dca0b39bd8db86653d3ee7b037305261c8782d1a065f2a64d235e17b57876b26f5bb0dd7a9bdbe364690",
++  "@parcel/watcher-linux-x64-glibc@npm:2.5.6": "de41d1d4b81c7547b3191f6b38f5dd44cd097bc770ffc1509218f3da61e1bdb4a18e9579512c92d3ee30b51f55674cd9f5270fdccd9ac562c3d50ec2ba426241",
++  "@reflink/reflink-darwin-arm64@npm:0.1.19": "0e697f08892abb934dce2cc35987ff264567d8a7720a056ed2a411b9fe776611fefb4074fe4c454ddeecc6be8c06d5c58849b69342617e019d2954ed8b2d1f6a",
++  "@reflink/reflink-linux-arm64-gnu@npm:0.1.19": "ef1c4dd9e58de22a2751a25018a50feb66811a5355ad2040acf70182274dfa984b87b518a21695501c8a914df7ab3df01da7e25ed5a9f0d8c69e5fbd489c7601",
++  "@reflink/reflink-linux-x64-gnu@npm:0.1.19": "170e3afb475e34678f357d35f2db86d0603fb909d60937dad584d76bf3d7cad6b39cdbe788ac374034a14ad12e3f24e0ac071c5c5e1b5162a6644924c30b2780",
++  "@rolldown/binding-darwin-arm64@npm:1.2.8": "db015ad16aed9f541104f5d5255d5f1a363063ae82e1c09a4b0b1e71963d16a4caa0e36da9b71bfeb51cad895dafaf1a8df4a435e7438a232f1f93857a9ca1c4",
++  "@rolldown/binding-darwin-arm64@npm:1.4.0": "87a9bd04791a86788a0db00b7c7cef23ea1f7f6be229f5fe206dd120cb3724f48e636aa5e0af30a4e2491be437413c13de361e6a11d4feb0250ea70d26868c49",
++  "@rolldown/binding-linux-arm64-gnu@npm:1.2.8": "c860576c32d96ad6c1fe4ec92cbff9d8d97f6dca9935070e1e3b25b160f6856c724d7171a30d1b5a318bee66d7574b69c5a81b36f0e0a42ac13fbd51e268eff0",
++  "@rolldown/binding-linux-arm64-gnu@npm:1.4.0": "5be3ae6dd6374d76ba2dc8481f9f615e247900558f69ddaf7d6a382d479489abb64428251ccebaef22cad98bd39cf6a55634480d13c35f9733bfea2190065bd2",
++  "@rolldown/binding-linux-x64-gnu@npm:1.2.8": "d5229b9a02acc579f3471c24d69a14e6b8a1127b30d3f81d230522e13a76ba6aa45db74efb71efc43d8609dc5a391368769461b739c4e1e73d6f24c0c276dfd2",
++  "@rolldown/binding-linux-x64-gnu@npm:1.4.0": "d6100ca091b56a10a3a4f32a61a7f164a53aa460e8ea47c05da8e9133d17909aa305ac4358f9502f57c0218614b6c6ad9df84eacebd15b5bdca56368f7d660a5",
++  "@storyteller/nodekit-darwin-arm64@npm:0.2.1": "74086359ebb20d76972bb1f3c4bb02be5331ae1283a1dbf5064b234f9880c816c86fa795043422eda1e38b0cb559fa1384025fde63415f5894c0c61f1439fdc5",
++  "@storyteller/nodekit-linux-arm64-gnu@npm:0.2.1": "ec6cacebd0b5362007f27a1c4e16e2252b0fd872c894f2af4f84e8ee85dc521aecaf65508aad0c056cacdb414d78c84d883a7327a5ebcbd49fa1b470cb60740c",
++  "@storyteller/nodekit-linux-x64-gnu@npm:0.2.1": "4eee708893aaf6dbd8b75301ec76670da3b286b6eb82631e40dc3e1621482b7250b4939db57e357f58d0befa535cd07b7a4359ec734d0d0ce5d12f08ac7601f2",
++  "@storyteller/okmain-darwin-arm64@npm:0.2.7": "9dd6be5adb3701861e5d3ec9511c3293ab100acc15dc07c84fa8f31ce2ee40de9a1907e6c52bc509c595e8256895236e645a7aaaac3c0ead189befb2c30264ba",
++  "@storyteller/okmain-linux-arm64-gnu@npm:0.2.7": "b931c22d7016fa87d1a5982fc148bb14ceb1de541ce54b0b3d2a2917c0871e153996ea01f8cfa867be7bb2ad9efe4a6bd83374624a7e360090a392d1c12b698d",
++  "@storyteller/okmain-linux-x64-gnu@npm:0.2.7": "3bfbf0509afbf60231ab018ddd5b1aa0dcccc84e86f0defaf06ddc436bb9b7750d1021ed0392ee68c2da91c1f36975b8b6c58425224740cdae578f2ba2a77bda",
++  "@swc/core-darwin-arm64@npm:1.15.8": "dfe49cf074f8c461fb9ef34daac4e598a60e66e4bd36a18788b424e4c0051ff6ff9087c370be6dc568b859efba9bfff94a10b7f20d3489f2114e6b340281528e",
++  "@swc/core-linux-arm64-gnu@npm:1.15.8": "f4c7f81fbb67455b6274ff961482bf2b6d1c801c71c2a028029fc9d498a9787ac8ec901a7893da016ea4b634d661b6dd67772bdc11394ed63357df1bc21010a7",
++  "@swc/core-linux-x64-gnu@npm:1.15.8": "0390b929d8ec4118d793e43023c9c5959ee5144ddf1d97d0844be2facceefb64decfcb0a19333f0a0b91a3decacde00427ffc58b53f0cb657083d7e927d88c3b",
++  "@tailwindcss/oxide-darwin-arm64@npm:4.1.10": "1efb179848ee3359468e6a9fb70333c92c363109f44cba315a9d0789c3b88be1530f2963b2325d51e8729792c81290b1bee158dde9deb3878cce042396c68beb",
++  "@tailwindcss/oxide-darwin-arm64@npm:4.1.18": "013ae3386e4b2778debae81c330d26caa1710666522244ba08e79613d9f7d04807fefe8c6071e9e28902bdda85d8f3eb24d2cdae5e65bae260f8d2de9fbac84a",
++  "@tailwindcss/oxide-linux-arm64-gnu@npm:4.1.10": "3ecdbbe3aaf15a4ab6238324eab333abae449421836c46ecf599795579c2024d9c81c84633ded7cd968493ff871b0074c0995d3340f6ff7dbb30120e1a7a2492",
++  "@tailwindcss/oxide-linux-arm64-gnu@npm:4.1.18": "568d962bc3240518623061ff2a30daf9eb23460b3142f1f0d5b1e12e2d72a855bf2c3d1593007303540530f1ddb730f4df66145f94fe8b3b7410358b06a7ab73",
++  "@tailwindcss/oxide-linux-x64-gnu@npm:4.1.10": "2803bce3928b2a8b9be131385987885f051911f70ab6c0b93d4987d10b96d7bc213e0067cecf5bdcb0d9dc320b2f7f35328f2e53abd0ad573dfa295ce46de4e4",
++  "@tailwindcss/oxide-linux-x64-gnu@npm:4.1.18": "799f1d20017125faaac62f1dff2e8aba872ba3ab1c8f972f296cb98bbda111b044f69493f3aac1113405042c5e545cc66f2f1bd31bb2e6f048cf4a621bc9cf0c",
++  "@tsrs/darwin-arm64@npm:7.1.0-beta.tsrs4": "3d90fc08379b14109472003043140b7359303ec474b94b6020126697da91afed5998e4e5b40560e4e535b47a51bce42d6f437d658977678c149cfd322b889035",
++  "@tsrs/linux-arm64-gnu@npm:7.1.0-beta.tsrs4": "1d66a25a6beb622067980e0860bc9a92f61e9109a3b8bc009bb4b8d12a29cd63e9acfc923dad1e13128177695cca188064dcc23378560b5e296d25aab6b779cb",
++  "@tsrs/linux-x64-gnu@npm:7.1.0-beta.tsrs4": "ba39df0d4b667645f0b1533896693702a9bcf68ad85a5bacabefecc4dd35d28d9f2c10264d09053b3408bd66d5ca91a47a044c20595e0d0f7832f9dcae0f2753",
++  "@typescript/typescript-darwin-arm64@npm:7.0.2": "c859259821baf9d7a8c1811bc1d0c0cb67b0d7fa9f99f1a3b50aa0e656a2df35c6142f77a9d2b1cd200874fd33bc3bf7ffb5cb5491d57be8e0522319ee3453f8",
++  "@typescript/typescript-linux-arm64@npm:7.0.2": "b3873b9c64ff950230eb1d087eb2f46f7102cbf0f483b5280cb76221626833a1065e4e4dfdd99777151d03c0abde157fde73b605829343a022f3fcc6862490dc",
++  "@typescript/typescript-linux-x64@npm:7.0.2": "93d1142b9099dce38f9f2b25a7c4800289c72699e93e695aba5a6923f3661720b336cdd437f4cb3d49324226b7288c606f24f32a85c8e4be5f97c523f5b27b0a",
++  "@voidzero-dev/vite-plus-darwin-arm64@npm:1.8.0": "39d573d6870ed54faf98310790932ffa9bebdfb1ceef8e269a5766c0a74c77c430a7e62712013cd6e0361f6546ff349a425bddc6340cda9af81ec2a4cc76a87e",
++  "@voidzero-dev/vite-plus-linux-arm64-gnu@npm:1.8.0": "190c9c71d59a5cb64f6b59f7217f42e76c3e455fa10fa6b0d7f653715207b1d1502fcde99c186c43fece70e07e217ae3905c9de39d2e65dca784352db2edf712",
++  "@voidzero-dev/vite-plus-linux-x64-gnu@npm:1.8.0": "3ce81b2a5e44fab8e2bce5cff238989d5d6477221ea658aad841c2b09b89efd7e353517c2c42902c5493c2558fbbc287df388e5f331ee76b09536696ef8be770",
++  "@yuku-core/binding-darwin-arm64@npm:0.19.0": "1860e033287f3b827444ecf5583d65fdf3dd9514ba1fa82de4891333542e26ff6f61dab7491d1f09a6f1d007c4675e164306297a36d4b31ba7a80ed63a52e184",
++  "@yuku-core/binding-linux-arm64-gnu@npm:0.19.0": "a519beb2e3d20d146d76916216aa660c053edc5adad046b1b06095ec07fe47d11ba216bb14d9e259f707c5b376052bb648cb902a2e793d5cd1009c2d00d52deb",
++  "@yuku-core/binding-linux-x64-gnu@npm:0.19.0": "c2e4157305852a30af6058de457a7d16f9f33d71746483a66883a6c7014d305ad23bce96e145698d4844bb57c6645e455ec518d1b44da65ae7ef4d0ca4612876",
++  "lightningcss-darwin-arm64@npm:1.30.1": "bbdce4ee14b3952699e6d07c539cf4bd678853bfd974e3107742198dac38dfa6d40c6ea80163a7026aff662dd7d3a462a2bee9a18448c75c788659ceebe2746a",
++  "lightningcss-darwin-arm64@npm:1.30.2": "fe4f6eb4af66f95a0f83a9b4970f863417ae9ac394b5c963a20cda24ae08ae0ce6ebdc6f8e664d8b53717afb936242b9a73394584b55ecf2978babab50364e93",
++  "lightningcss-darwin-arm64@npm:1.33.0": "398b770e33f66db9e4c14e4a45d0e93fa59644bd29ce5082de79ee9560a5946321ac55e896aa7fb3f177d218bef3f2dca530e209a857f0f066bf3296f5dc0742",
++  "lightningcss-linux-arm64-gnu@npm:1.30.1": "bc82ce2e96ffab4b0ba1f9adacf63f461c3f6221bcbc955104c05e6e8c2c6ed8863421663e0e4148a682b143868d07190c38e9f990915a80ce9692f963132320",
++  "lightningcss-linux-arm64-gnu@npm:1.30.2": "c52236dd9777f150b849e0ed4ec1a4d17dc2bbe1ffa802286483d9c71e868eef16b54e348e410d44921262beb4474d2b4c90c268aa2c1109e55899d7cf8294c8",
++  "lightningcss-linux-arm64-gnu@npm:1.33.0": "278a5c553e15ed7645d3e83a3b1515060e98a8742b7008af28d610d6495a09368e73ed8b90bcb537b37249bfc2446ef5b9614b3626222f25153c538909488548",
++  "lightningcss-linux-x64-gnu@npm:1.30.1": "190ac9ba1b9a4bf658a9e5b3c5702546ec779a7a5ccf5a4e06e5d46012ce6cad1842a9b1e717498bc759e103ba7390f42c9b8ba3e67157adec8e7162225633b4",
++  "lightningcss-linux-x64-gnu@npm:1.30.2": "658f54482728885541331184a5fefc3df76e1f4d691ad28d70b559dc391d552837bc95676449e48cbdcda8d63165f0f56c921a09ec2c6fc591b427c566e0b9ed",
++  "lightningcss-linux-x64-gnu@npm:1.33.0": "fa57a09af3340dc5f11fdbff820fbb7b08e306e69350a500b523c88f54c1e3a40b3785fed6043d69e2e18bacd4b72410518c9b817ee987c704a80851d9201e45"
++}
+diff --git a/nix/mlx-audio.nix b/nix/mlx-audio.nix
+new file mode 100644
+index 000000000..0275b6137
+--- /dev/null
++++ b/nix/mlx-audio.nix
+@@ -0,0 +1,12 @@
++# The Metal binding and shader library for Apple Silicon. They are built with
++# Xcode and stored in git LFS, which most flake fetchers don't support. The npm
++# package contains the same files.
++{ lib, fetchurl }:
++
++let
++  inherit (lib.importJSON ../libraries/mlx-audio/package.json) version;
++in
++fetchurl {
++  url = "https://registry.npmjs.org/@storyteller/mlx-audio/-/mlx-audio-${version}.tgz";
++  hash = "sha256-i+/W+iC7TId6Xkl3TOtNXlFPCUkiDg6HJkbNC1xacCQ=";
++}
+diff --git a/nix/module-options.nix b/nix/module-options.nix
+new file mode 100644
+index 000000000..19349b185
+--- /dev/null
++++ b/nix/module-options.nix
+@@ -0,0 +1,115 @@
++# Shared by the NixOS and nix-darwin modules.
++self:
++{
++  config,
++  lib,
++  pkgs,
++  ...
++}:
++
++let
++  cfg = config.services.storyteller;
++  settingsFormat = pkgs.formats.json { };
++in
++{
++  options.services.storyteller = {
++    enable = lib.mkEnableOption "the Storyteller server";
++
++    package = lib.mkOption {
++      type = lib.types.package;
++      default = self.packages.${pkgs.stdenv.hostPlatform.system}.storyteller-server;
++      defaultText = lib.literalExpression "storyteller.packages.\${pkgs.stdenv.hostPlatform.system}.storyteller-server";
++      description = "The Storyteller package to use.";
++    };
++
++    host = lib.mkOption {
++      type = lib.types.str;
++      default = "127.0.0.1";
++      example = "0.0.0.0";
++      description = "Address to listen on.";
++    };
++
++    port = lib.mkOption {
++      type = lib.types.port;
++      default = 8001;
++      description = "Port to listen on.";
++    };
++
++    readiumPort = lib.mkOption {
++      type = lib.types.port;
++      default = 8002;
++      description = "Port for the internal Readium server, which only listens on localhost.";
++    };
++
++    dataDir = lib.mkOption {
++      type = lib.types.path;
++      default = "/var/lib/storyteller";
++      description = "Directory for the database, books, logs, and speech models.";
++    };
++
++    user = lib.mkOption {
++      type = lib.types.str;
++      description = "User to run Storyteller as. Only created if left at the default.";
++    };
++
++    group = lib.mkOption {
++      type = lib.types.str;
++      description = "Group to run Storyteller as. Only created if left at the default.";
++    };
++
++    secretKeyFile = lib.mkOption {
++      type = lib.types.externalPath;
++      example = "/run/secrets/storyteller-secret-key";
++      description = ''
++        File containing the secret key that is used to encrypt secrets and sign
++        tokens. `openssl rand -base64 48` generates a suitable key. On macOS, it has
++        to be readable by {option}`services.storyteller.user`.
++      '';
++    };
++
++    settings = lib.mkOption {
++      inherit (settingsFormat) type;
++      default = { };
++      example = lib.literalExpression ''
++        {
++          libraryName = "My Library";
++          smtpPassword_file = "/run/secrets/smtp-password";
++        }
++      '';
++      description = ''
++        Settings that override the ones in the database, and can't be changed in
++        the web UI. See the "Declarative Configuration" section of the
++        self-hosting documentation for the available keys.
++
++        These end up in the world-readable Nix store. Append `_file` to a key to
++        read its value from a file instead. The file has to be readable by
++        {option}`services.storyteller.user`.
++      '';
++    };
++
++    environment = lib.mkOption {
++      type = lib.types.attrsOf lib.types.str;
++      default = { };
++      example = {
++        AUTH_URL = "https://storyteller.example.com/api/v2/auth";
++        STORYTELLER_LOG_LEVEL = "debug";
++      };
++      description = "Additional environment variables for the server.";
++    };
++  };
++
++  config = lib.mkIf cfg.enable {
++    # mkDefault, so that `environment` can still override these.
++    services.storyteller.environment = lib.mapAttrs (_: lib.mkDefault) (
++      {
++        HOSTNAME = cfg.host;
++        PORT = toString cfg.port;
++        READIUM_PORT = toString cfg.readiumPort;
++        STORYTELLER_DATA_DIR = cfg.dataDir;
++      }
++      // lib.optionalAttrs (cfg.settings != { }) {
++        STORYTELLER_CONFIG = toString (settingsFormat.generate "storyteller.json" cfg.settings);
++      }
++    );
++  };
++}
+diff --git a/nix/module.nix b/nix/module.nix
+new file mode 100644
+index 000000000..9dc367047
+--- /dev/null
++++ b/nix/module.nix
+@@ -0,0 +1,103 @@
++self:
++{ config, lib, ... }:
++
++let
++  cfg = config.services.storyteller;
++in
++{
++  imports = [ (lib.modules.importApply ./module-options.nix self) ];
++
++  options.services.storyteller = {
++    user = lib.mkOption { default = "storyteller"; };
++    group = lib.mkOption { default = "storyteller"; };
++
++    openFirewall = lib.mkOption {
++      type = lib.types.bool;
++      default = false;
++      description = "Whether to open {option}`services.storyteller.port` in the firewall.";
++    };
++  };
++
++  config = lib.mkIf cfg.enable {
++    users.users = lib.mkIf (cfg.user == "storyteller") {
++      storyteller = {
++        isSystemUser = true;
++        inherit (cfg) group;
++        home = cfg.dataDir;
++      };
++    };
++    users.groups = lib.mkIf (cfg.group == "storyteller") { storyteller = { }; };
++
++    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ cfg.port ];
++
++    systemd.tmpfiles.settings.storyteller.${cfg.dataDir}.d = {
++      inherit (cfg) user group;
++      mode = "0750";
++    };
++
++    systemd.services.storyteller = {
++      description = "Storyteller server";
++      documentation = [ "https://storyteller-platform.dev/docs" ];
++      wantedBy = [ "multi-user.target" ];
++      wants = [ "network-online.target" ];
++      after = [ "network-online.target" ];
++
++      environment = {
++        STORYTELLER_SECRET_KEY_FILE = "%d/secret-key";
++        # Speech models are stored in $XDG_DATA_HOME/ghost-story.
++        XDG_DATA_HOME = cfg.dataDir;
++      }
++      // cfg.environment;
++
++      serviceConfig = {
++        ExecStart = lib.getExe cfg.package;
++        Restart = "on-failure";
++        RestartSec = 5;
++        User = cfg.user;
++        Group = cfg.group;
++        # For GPU inference.
++        SupplementaryGroups = [
++          "render"
++          "video"
++        ];
++        # Read by systemd, so it doesn't have to be readable by the user.
++        LoadCredential = "secret-key:${cfg.secretKeyFile}";
++
++        # Books can be imported from anywhere, so the rest of the file system
++        # has to remain visible. Extend ReadWritePaths to write to other
++        # directories. PrivateDevices and MemoryDenyWriteExecute are left out for
++        # GPU inference and V8's JIT compiler.
++        ReadWritePaths = cfg.dataDir;
++        ProtectSystem = "strict";
++        ProtectHome = "read-only";
++        PrivateTmp = true;
++        UMask = "0027";
++
++        CapabilityBoundingSet = "";
++        LockPersonality = true;
++        NoNewPrivileges = true;
++        ProtectClock = true;
++        ProtectControlGroups = true;
++        ProtectHostname = true;
++        ProtectKernelLogs = true;
++        ProtectKernelModules = true;
++        ProtectKernelTunables = true;
++        RestrictAddressFamilies = [
++          "AF_INET"
++          "AF_INET6"
++          "AF_NETLINK"
++          "AF_UNIX"
++        ];
++        RestrictNamespaces = true;
++        RestrictRealtime = true;
++        RestrictSUIDSGID = true;
++        SystemCallArchitectures = "native";
++        SystemCallFilter = [
++          "@system-service"
++          "~@privileged"
++        ];
++        SystemCallErrorNumber = "EPERM";
++      };
++    };
++  };
++}
+diff --git a/nix/package.nix b/nix/package.nix
+new file mode 100644
+index 000000000..d23fa8555
+--- /dev/null
++++ b/nix/package.nix
+@@ -0,0 +1,126 @@
++{
++  lib,
++  stdenv,
++  callPackage,
++  nodejs_26,
++  yarn-berry_4,
++  makeBinaryWrapper,
++  apacheHttpd,
++  coreutils,
++  ffmpeg-headless,
++  lsof,
++  procps,
++  readium,
++  jemalloc,
++  vulkan-loader,
++}:
++
++let
++  workspace = callPackage ./workspace.nix { };
++  mlxAudio = callPackage ./mlx-audio.nix { };
++
++  platformFlags =
++    if stdenv.hostPlatform.isDarwin then
++      "--set MLX_AUDIO_NATIVE_BINDING $web/work-dist/@storyteller/mlx-audio"
++    else
++      # jemalloc is the allocator that our Docker images use.
++      toString [
++        "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ vulkan-loader ]}"
++        "--set-default LD_PRELOAD ${jemalloc}/lib/libjemalloc.so"
++        "--set-default MALLOC_CONF background_thread:true"
++      ];
++in
++stdenv.mkDerivation {
++  pname = "storyteller-server";
++  inherit (workspace.readManifest "applications/web") version;
++
++  src = workspace.workspaceSource "@storyteller/web" {
++    extraFiles = [ ../docker-scripts/run-server.sh ];
++  };
++
++  inherit (workspace) postPatch offlineCache missingHashes;
++
++  nativeBuildInputs = [
++    nodejs_26
++    yarn-berry_4
++    yarn-berry_4.yarnBerryConfigHook
++    makeBinaryWrapper
++  ];
++
++  env = {
++    NEXT_TELEMETRY_DISABLED = 1;
++    # Every native dependency comes with prebuilt binaries.
++    YARN_ENABLE_SCRIPTS = "0";
++  };
++
++  buildPhase = ''
++    runHook preBuild
++
++    NODE_ENV=production yarn workspaces foreach -Rpt --from @storyteller/web run build
++
++    runHook postBuild
++  '';
++
++  # Mirrors the runner stage of the Dockerfile.
++  installPhase = ''
++    runHook preInstall
++
++    root=$out/share/storyteller
++    web=$root/applications/web
++
++    mkdir -p $out/share
++    cp -r applications/web/.next/standalone $root
++    cp -r applications/web/{public,migrations,work-dist,file-write-dist} $web/
++    cp -r applications/web/.next/static $web/.next/static
++    cp node_modules/@echogarden/icu-segmentation-wasm/wasm/*.wasm $web/work-dist/
++    install -Dm755 docker-scripts/run-server.sh -t $web/scripts
++  ''
++  + lib.optionalString stdenv.hostPlatform.isDarwin ''
++    # The desktop app puts it here too.
++    mkdir -p $web/work-dist/@storyteller/mlx-audio
++    tar -xzf ${mlxAudio} -C $web/work-dist/@storyteller/mlx-audio --strip-components=1 package/prebuilds
++  ''
++  + ''
++    # run-server.sh also writes the log files that the web UI displays.
++    makeWrapper $web/scripts/run-server.sh $out/bin/storyteller-server \
++      --chdir $web \
++      --prefix PATH : ${
++        lib.makeBinPath [
++          apacheHttpd # rotatelogs
++          coreutils
++          ffmpeg-headless
++          lsof
++          nodejs_26
++          procps
++          readium
++        ]
++      } \
++      --set NODE_ENV production \
++      --set NEXT_TELEMETRY_DISABLED 1 \
++      --set STORYTELLER_WORKER worker.mjs \
++      --set STORYTELLER_FILE_WRITE_WORKER fileWriteWorker.mjs \
++      ${platformFlags}
++
++    runHook postInstall
++  '';
++
++  # Everything native is a prebuilt addon, and stripping thousands of source
++  # maps and JavaScript files is slow.
++  dontStrip = true;
++
++  meta = {
++    description = "Self-hosted platform for reading ebooks with synced audiobook narration";
++    homepage = "https://storyteller-platform.dev";
++    # ghost-story, which is bundled into the workers, uses the GPL.
++    license = with lib.licenses; [
++      mit
++      gpl3Only
++    ];
++    mainProgram = "storyteller-server";
++    platforms = [
++      "x86_64-linux"
++      "aarch64-linux"
++      "aarch64-darwin"
++    ];
++  };
++}
+diff --git a/nix/prune-lockfile.mjs b/nix/prune-lockfile.mjs
+new file mode 100644
+index 000000000..0c334f6ae
+--- /dev/null
++++ b/nix/prune-lockfile.mjs
+@@ -0,0 +1,103 @@
++// Reduces a yarn.lock to what the given workspaces need:
++//
++//     node prune-lockfile.mjs <yarn.lock> <fetch.lock> <workspace>...
++//
++// The lockfile covers every application in the monorepo, and fetching all of it
++// takes about 10 GB. This rewrites yarn.lock to contain only the packages that
++// the workspaces can reach. fetch.lock is the subset of that which can be
++// installed on the systems we build for. Yarn needs to know about the others,
++// but doesn't read them.
++import { readFileSync, writeFileSync } from "node:fs"
++
++const [lockfile, fetchLockfile, ...workspaces] = process.argv.slice(2)
++
++// Entries are separated by blank lines. The first ones are a comment and the
++// format's version.
++const blocks = readFileSync(lockfile, "utf8").trimEnd().split("\n\n")
++const headerLength = blocks.findIndex((block) => !/^(#|__metadata)/.test(block))
++const header = blocks.splice(0, headerLength).join("\n\n")
++
++const identOf = (descriptor) =>
++  descriptor.slice(0, descriptor.indexOf("@", descriptor[0] === "@" ? 1 : 0))
++
++const entries = blocks.map((text) => {
++  const [key, ...lines] = text.split("\n")
++  const descriptors = key.replace(/^"|"?:$/g, "").split(", ")
++  const dependencies = []
++  let section = ""
++  let conditions = ""
++  for (const line of lines) {
++    const [, indent, name, value] =
++      line.match(/^( +)"?([^":]+|@[^":]+)"?: ?"?(.*?)"?$/) ?? []
++    if (indent?.length === 2) section = name
++    if (indent?.length === 2 && name === "conditions") conditions = value
++    if (indent?.length === 4 && section === "dependencies") {
++      dependencies.push([name, value])
++    }
++  }
++  return { text, descriptors, dependencies, conditions }
++})
++
++const byDescriptor = new Map()
++const byIdent = new Map()
++for (const entry of entries) {
++  for (const descriptor of entry.descriptors) {
++    byDescriptor.set(descriptor, entry)
++  }
++  const ident = identOf(entry.descriptors[0])
++  byIdent.set(ident, [...(byIdent.get(ident) ?? []), entry])
++}
++
++const reachable = new Set()
++function visit(entry) {
++  if (reachable.has(entry)) return
++  reachable.add(entry)
++  // Patched packages are built from the original.
++  if (entry.descriptors.some((descriptor) => descriptor.includes("@patch:"))) {
++    byIdent.get(identOf(entry.descriptors[0])).forEach(visit)
++  }
++  for (const [ident, range] of entry.dependencies) {
++    const exact = byDescriptor.get(`${ident}@${range}`)
++    // The range isn't in the lockfile if it goes through a catalog or
++    // `resolutions`. Keeping every version is simpler than following those.
++    const matches = exact ? [exact] : (byIdent.get(ident) ?? [])
++    matches.forEach(visit)
++  }
++}
++for (const workspace of workspaces) {
++  const matches = (byIdent.get(workspace) ?? []).filter(({ descriptors }) =>
++    descriptors.some((descriptor) => descriptor.includes("@workspace:")),
++  )
++  if (matches.length === 0) throw new Error(`No such workspace: ${workspace}`)
++  matches.forEach(visit)
++}
++
++const systems = [
++  { os: "linux", cpu: "x64", libc: "glibc" },
++  { os: "linux", cpu: "arm64", libc: "glibc" },
++  { os: "darwin", cpu: "arm64" },
++]
++// For example `os=linux & (cpu=arm64 | cpu=x64) & libc=glibc`.
++const isInstallable = ({ conditions }) => {
++  const required = [...conditions.matchAll(/(\w+)=(\w+)/g)]
++  return systems.some((system) =>
++    Object.keys(system).every((field) => {
++      const values = required.filter(([, name]) => name === field)
++      return (
++        values.length === 0 || values.some(([, , v]) => v === system[field])
++      )
++    }),
++  )
++}
++// Yarn only skips a package for another system if its checksum is missing.
++const isFetched = (entry) =>
++  entry.text.includes("\n  checksum: ") || isInstallable(entry)
++
++const write = (path, kept) =>
++  writeFileSync(
++    path,
++    [header, ...kept.map(({ text }) => text)].join("\n\n") + "\n",
++  )
++const pruned = entries.filter((entry) => reachable.has(entry))
++write(lockfile, pruned)
++write(fetchLockfile, pruned.filter(isFetched))
+diff --git a/nix/test.nix b/nix/test.nix
+new file mode 100644
+index 000000000..266743fc4
+--- /dev/null
++++ b/nix/test.nix
+@@ -0,0 +1,32 @@
++self: {
++  name = "storyteller";
++
++  nodes.machine = {
++    imports = [ self.nixosModules.storyteller ];
++
++    virtualisation.memorySize = 2048;
++
++    environment.etc.secret-key.text = "not-a-secret";
++
++    services.storyteller = {
++      enable = true;
++      secretKeyFile = "/etc/secret-key";
++      settings.libraryName = "NixOS test";
++    };
++  };
++
++  testScript = ''
++    machine.wait_for_unit("storyteller.service")
++    machine.wait_for_open_port(8001)
++    machine.succeed("curl --fail --silent --show-error --location http://localhost:8001/login")
++    machine.wait_for_open_port(8002)
++
++    # The database and log files are created in the data directory.
++    machine.succeed("test -s /var/lib/storyteller/storyteller.db")
++    machine.succeed("ls /var/lib/storyteller/logs/storyteller-*.log")
++
++    # The server shuts down cleanly.
++    machine.succeed("systemctl stop storyteller.service")
++    machine.fail("systemctl is-failed storyteller.service")
++  '';
++}
+diff --git a/nix/update-deps-hash.sh b/nix/update-deps-hash.sh
+new file mode 100755
+index 000000000..9c0a2f00b
+--- /dev/null
++++ b/nix/update-deps-hash.sh
+@@ -0,0 +1,47 @@
++#!/usr/bin/env bash
++# Updates every hash that depends on the rest of the repository. Run this after
++# changing yarn.lock, .yarnrc.yml, or the version of @storyteller/mlx-audio.
++set -euo pipefail
++
++cd "$(dirname "${BASH_SOURCE[0]}")/.."
++
++nix() {
++  command nix --extra-experimental-features "nix-command flakes" "$@"
++}
++
++hash_pattern='sha256-[A-Za-z0-9+/]{43}='
++fake_hash=sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
++
++# Replaces the only hash in a file.
++set_hash() {
++  local file=$1 hash=$2 contents
++  contents=$(<"$file")
++  [[ $contents =~ $hash_pattern ]]
++  printf '%s\n' "${contents/"${BASH_REMATCH[0]}"/$hash}" >"$file"
++}
++
++echo "Updating nix/missing-hashes.json" >&2
++lockfiles=$(nix build --no-link --print-out-paths .#estie.lockfiles)
++missing_hashes=$(
++  nix run --inputs-from . nixpkgs#yarn-berry_4.yarn-berry-fetcher -- \
++    missing-hashes "$lockfiles/fetch.lock"
++)
++printf '%s\n' "$missing_hashes" >nix/missing-hashes.json
++
++echo "Updating the offline cache, which downloads up to 3 GB" >&2
++workspace=$(<nix/workspace.nix)
++# Put the old hash back if this gets interrupted.
++trap 'printf "%s\n" "$workspace" >nix/workspace.nix' EXIT
++set_hash nix/workspace.nix "$fake_hash"
++output=$(nix build --no-link .#estie.offlineCache 2>&1) || true
++if [[ ! $output =~ got:\ +($hash_pattern) ]]; then
++  printf '%s\n' "$output" >&2
++  exit 1
++fi
++trap - EXIT
++set_hash nix/workspace.nix "${BASH_REMATCH[1]}"
++
++echo "Updating mlx-audio" >&2
++output=$(nix store prefetch-file --json "$(nix eval --raw .#estie.mlxAudio.url)")
++[[ $output =~ $hash_pattern ]]
++set_hash nix/mlx-audio.nix "${BASH_REMATCH[0]}"
+diff --git a/nix/workspace.nix b/nix/workspace.nix
+new file mode 100644
+index 000000000..2e1cb98a0
+--- /dev/null
++++ b/nix/workspace.nix
+@@ -0,0 +1,148 @@
++# Helpers for building packages out of the Yarn workspace.
++{
++  lib,
++  jq,
++  nodejs_26,
++  runCommand,
++  yarn-berry_4,
++}:
++
++let
++  root = ../.;
++
++  readManifest = dir: lib.importJSON (root + "/${dir}/package.json");
++
++  # Package name -> directory, for every workspace in the monorepo.
++  workspaceDirs = lib.listToAttrs (
++    lib.concatMap
++      (
++        parent:
++        lib.pipe (builtins.readDir (root + "/${parent}")) [
++          (lib.filterAttrs (
++            name: type: type == "directory" && builtins.pathExists (root + "/${parent}/${name}/package.json")
++          ))
++          lib.attrNames
++          (map (name: lib.nameValuePair (readManifest "${parent}/${name}").name "${parent}/${name}"))
++        ]
++      )
++      [
++        "applications"
++        "libraries"
++      ]
++  );
++
++  # A workspace and everything it reaches through `workspace:` dependencies.
++  # Reading this from the manifests means that new or renamed libraries don't
++  # need any changes here.
++  workspaceClosure =
++    name:
++    map (item: workspaceDirs.${item.key}) (
++      builtins.genericClosure {
++        startSet = [ { key = name; } ];
++        operator =
++          { key }:
++          let
++            manifest = readManifest workspaceDirs.${key};
++          in
++          lib.pipe
++            (
++              (manifest.dependencies or { })
++              // (manifest.optionalDependencies or { })
++              // (manifest.devDependencies or { })
++            )
++            [
++              (lib.filterAttrs (_: lib.hasPrefix "workspace:"))
++              lib.attrNames
++              (map (key: {
++                inherit key;
++              }))
++            ];
++      }
++    );
++
++  # Build outputs and test data. Everything stored in git LFS is excluded too,
++  # so that hashes don't depend on whether LFS files have been pulled.
++  ignoredDirs = [
++    ".next"
++    ".tsbuild"
++    "__fixtures__"
++    "__snapshots__"
++    "__tests__"
++    "dist"
++    "file-write-dist"
++    "node_modules"
++    "prebuilds"
++    "test-data"
++    "vendors"
++    "work-dist"
++  ];
++
++  # The workspaces that we have packages for.
++  packaged = [
++    "@storyteller/web"
++    "estie"
++  ];
++
++  # yarn.lock and fetch.lock, see prune-lockfile.mjs.
++  lockfiles = runCommand "storyteller-lockfiles" { nativeBuildInputs = [ nodejs_26 ]; } ''
++    mkdir $out
++    cd $out
++    install -m644 ${../yarn.lock} yarn.lock
++    node ${./prune-lockfile.mjs} yarn.lock fetch.lock ${lib.escapeShellArgs packaged}
++  '';
++
++  missingHashes = ./missing-hashes.json;
++in
++{
++  inherit
++    lockfiles
++    missingHashes
++    readManifest
++    workspaceClosure
++    ;
++
++  # Source tree containing only what `name` needs to be installed and built.
++  # Yarn skips the dependencies of workspaces that aren't present.
++  workspaceSource =
++    name:
++    {
++      extraFiles ? [ ],
++    }:
++    lib.cleanSourceWith {
++      name = "${lib.last (lib.splitString "/" name)}-source";
++      src = lib.fileset.toSource {
++        inherit root;
++        fileset = lib.fileset.unions (
++          [
++            ../.yarn/patches
++            ../.yarnrc.yml
++            ../package.json
++            ../types
++          ]
++          ++ map (dir: root + "/${dir}") (workspaceClosure name)
++          ++ extraFiles
++        );
++      };
++      filter = path: type: !(type == "directory" && lib.elem (baseNameOf path) ignoredDirs);
++    };
++
++  # The lockfile has to be the same as in the offline cache. The root workspace
++  # only has development tools.
++  postPatch = ''
++    install -m644 ${lockfiles}/yarn.lock yarn.lock
++    ${lib.getExe jq} 'del(.devDependencies)' package.json > package.json.tmp
++    mv package.json.tmp package.json
++  '';
++
++  # Dependencies of everything in `packaged`, on all systems. Run nix/update-deps-hash.sh
++  # after changing yarn.lock.
++  offlineCache = yarn-berry_4.fetchYarnBerryDeps {
++    src = lockfiles;
++    yarnLock = "fetch.lock";
++    postBuild = ''
++      cp -f yarn.lock $out/yarn.lock
++    '';
++    inherit missingHashes;
++    hash = "sha256-BnpUVuYzafIET+sTTcsc0785UbeLVuKWtVZbUfTH/Cw=";
++  };
++}
