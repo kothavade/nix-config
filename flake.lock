@@ -301,12 +301,14 @@
         "ref": "nix-native",
         "rev": "324a8ff23d5a848e29bfe2fa886d60ec6c645e4a",
         "shallow": true,
+        "submodules": true,
         "type": "git",
         "url": "https://gitlab.com/kothavade/storyteller.git"
       },
       "original": {
         "ref": "nix-native",
         "shallow": true,
+        "submodules": true,
         "type": "git",
         "url": "https://gitlab.com/kothavade/storyteller.git"
       }
