@@ -8,22 +8,16 @@ let
   dataDir = "${base}/data";
   secretKeyFile = "${base}/secret-key";
   ghostStoryKeyFile = "${base}/ghost-story-key";
-  migrate = pkgs.writeShellApplication {
-    name = "storyteller-migrate-native";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.sqlite
-      pkgs.systemd
-    ];
-    text = builtins.readFile ./storyteller-migrate.sh;
-  };
 in
 {
   imports = [ inputs.storyteller.nixosModules.storyteller ];
 
   services.storyteller = {
     enable = true;
-    inherit dataDir;
+    # Where the container had its volume. The database stores absolute paths, and the library
+    # watcher's snapshots contain them too, so the service keeps seeing its data here (BindPaths
+    # below) instead of having them rewritten. /data on the host itself stays empty.
+    dataDir = "/data";
     host = "127.0.0.1";
     port = 8001;
     readiumPort = 8002;
@@ -34,15 +28,18 @@ in
       ctcServerUrl = "http://100.87.226.104:8765";
       ctcServerApiKey_file = ghostStoryKeyFile;
     };
+    # The version that Storyteller shows and picks its changelog by, which its images get from the
+    # release tag. Without it, it calls itself 2.14.
+    environment.CI_COMMIT_TAG = "web-v3.0.0-beta.72";
+  };
+  systemd.services.storyteller = {
+    requires = [ "storyteller-state.service" ];
+    after = [ "storyteller-state.service" ];
+    serviceConfig.BindPaths = "${dataDir}:/data";
   };
 
   systemd.services.storyteller-state = {
     description = "Prepare Storyteller private state";
-    wantedBy = [ "multi-user.target" ];
-    before = [
-      "storyteller-migrate.service"
-      "storyteller.service"
-    ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -50,60 +47,38 @@ in
     path = [
       pkgs.coreutils
       pkgs.openssl
+      pkgs.sqlite
     ];
     script = ''
       umask 077
-      # The native service user has to traverse the parent to reach dataDir
-      # and the CTC API key. Keep the directory unlistable to other users.
-      install -d ${base}
-      chown root:storyteller ${base}
-      chmod 0750 ${base}
-      install -d ${dataDir}
-      chown storyteller:storyteller ${dataDir}
-      chmod 0750 ${dataDir}
-      if [ -d ${dataDir} ]; then
+      # The service user has to get through here to reach its data and the CTC API key.
+      install -d -m 0750 -o root -g storyteller ${base}
+      if [ ! -d ${dataDir} ]; then
+        install -d -m 0750 -o storyteller -g storyteller ${dataDir}
+      fi
+
+      # Taking over from the container, which ran as uid 1000. `chown -R` changes the directory
+      # itself last, so this runs again if it gets interrupted. To go back to the container, deploy
+      # it again and run `chown -R 1000:1000 ${dataDir}`.
+      if [ "$(stat -c %U ${dataDir})" != storyteller ]; then
+        if [ -s ${dataDir}/storyteller.db ]; then
+          backup=${base}/backups/before-native-$(date +%Y%m%d-%H%M%S).db
+          install -d -m 0700 ${base}/backups
+          sqlite3 -bail ${dataDir}/storyteller.db ".backup '$backup'"
+          echo "Backed up the database to $backup"
+        fi
         chown -R storyteller:storyteller ${dataDir}
       fi
+
       if [ ! -s ${secretKeyFile} ]; then
         openssl rand -base64 48 > ${secretKeyFile}.tmp
         mv ${secretKeyFile}.tmp ${secretKeyFile}
       fi
-      # systemd LoadCredential reads the secret as root.
-      chown root:root ${secretKeyFile}
-      chmod 0400 ${secretKeyFile}
+      # systemd passes the secret key on, but the server reads the CTC API key itself.
       test -s ${ghostStoryKeyFile}
       chown storyteller:storyteller ${ghostStoryKeyFile}
       chmod 0400 ${ghostStoryKeyFile}
     '';
-  };
-
-  systemd.services.storyteller-migrate = {
-    description = "Rewrite Storyteller container paths for the native server";
-    wantedBy = [ "multi-user.target" ];
-    requires = [ "storyteller-state.service" ];
-    after = [
-      "storyteller-state.service"
-      "podman-storyteller.service"
-    ];
-    before = [ "storyteller.service" ];
-    # Stop a leftover container from the previous generation before touching SQLite.
-    conflicts = [ "podman-storyteller.service" ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${migrate}/bin/storyteller-migrate-native";
-    };
-  };
-
-  systemd.services.storyteller = {
-    requires = [
-      "storyteller-state.service"
-      "storyteller-migrate.service"
-    ];
-    after = [
-      "storyteller-state.service"
-      "storyteller-migrate.service"
-    ];
   };
 
   # Serve HTTPS on the tailnet only; Storyteller still authenticates all clients.

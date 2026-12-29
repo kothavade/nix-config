@@ -1,8 +1,5 @@
 # MacBook Pro
 _: {
-  homebrew.casks = [
-    "grok-bot"
-    "tailscale-app"
-  ];
+  homebrew.casks = [ "tailscale-app" ];
   system.stateVersion = 4;
 }

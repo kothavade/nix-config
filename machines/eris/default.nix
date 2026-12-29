@@ -2,6 +2,8 @@
 { pkgs, user, ... }:
 {
   imports = [
+    ./claude-remote-control.nix
+    ./email-mcp.nix
     ./hardware-configuration.nix
     ./rex.nix
     ./storyteller.nix
@@ -36,9 +38,11 @@
   networking = {
     domain = "";
     interfaces.enp0s6.useDHCP = true;
+    # Cloudflare's resolver first: it picks up new kothavade.com records at once, where Oracle's
+    # (169.254.169.254, which also answers *.oraclevcn.com names) kept a cached miss for 30 minutes.
     nameservers = [
-      "169.254.169.254"
       "1.1.1.1"
+      "169.254.169.254"
     ];
     firewall = {
       enable = true;
