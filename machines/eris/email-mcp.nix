@@ -125,6 +125,8 @@ in
       MCP_EMAIL_SMTP_STARTTLS = "true";
       # Read live from iCloud rather than mirroring the mailbox, unencrypted, to this disk.
       MCP_EMAIL_CACHE_ENABLED = "false";
+      # iCloud does not keep its own copy of mail sent over SMTP.
+      MCP_EMAIL_SEND_SAVE_TO_SENT = "true";
     };
     # Scheduled mail, and an audit log of every change made to the mailbox.
     volumes = [
