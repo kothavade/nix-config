@@ -26,8 +26,11 @@ let
     ];
     text = ''
       url=https://${hostname}/mcp
+      rc=0
       for _ in {1..5}; do
-        if status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url"); then
+        rc=0
+        status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url") || rc=$?
+        if [ "$rc" = 0 ]; then
           if [ "$status" = 401 ]; then
             exit 0
           fi
@@ -37,7 +40,13 @@ let
         fi
         sleep 3
       done
-      echo "$url did not answer; check its route on the Cloudflare Tunnel." >&2
+      # curl exit 6: the name does not resolve. A resolver that looked the name up before its
+      # record existed keeps that miss for up to the zone's negative TTL (30 minutes on Cloudflare).
+      if [ "$rc" = 6 ]; then
+        echo "${hostname} does not resolve on this host; a new DNS record can take up to 30 minutes past a cached miss." >&2
+      else
+        echo "$url did not answer (curl exit $rc); check its route on the Cloudflare Tunnel." >&2
+      fi
       exit 255
     '';
   };
