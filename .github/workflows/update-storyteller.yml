@@ -1,49 +1,140 @@
-# Check the Storyteller nix-native fork independently of the weekly Nix input update.
-# This follows the nix-native branch of gitlab.com/kothavade/storyteller and does not rebase onto upstream.
+# Keeps the nix-native fork of Storyteller in sync with upstream, and deploys it once it builds.
+# See "Storyteller" in the README. Off main, or with dry_run, it only merges and builds.
 name: update Storyteller
 
 on:
   schedule:
     - cron: "23 9 * * *" # Daily, 09:23 UTC
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Merge and build, but change nothing
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: nix-config-main-updates
   cancel-in-progress: false
 
+env:
+  PUBLISH: ${{ github.ref == 'refs/heads/main' && !inputs.dry_run }}
+
 jobs:
-  update:
+  prepare:
+    name: merge upstream
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.prepare.outputs.changed }}
+      bundle: ${{ steps.prepare.outputs.bundle }}
+      publish: ${{ env.PUBLISH }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
       - uses: cachix/install-nix-action@v31
 
-      - name: Update the Storyteller flake input
-        run: bash scripts/update-storyteller.sh
-
-      - name: Check whether the input changed
-        id: versions
+      - name: Merge upstream's main and update the Nix hashes
+        id: prepare
+        env:
+          HAS_KEY: ${{ secrets.STORYTELLER_FORK_KEY != '' }}
         run: |
-          if git diff --quiet -- flake.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Storyteller is already current."
+          if [ "$HAS_KEY" = true ] || [ "$PUBLISH" = false ]; then
+            bash scripts/update-storyteller.sh prepare merge
           else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No STORYTELLER_FORK_KEY secret, so upstream isn't merged. See the README."
+            bash scripts/update-storyteller.sh prepare
           fi
 
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.bundle == 'true'
+        with:
+          name: storyteller
+          path: storyteller.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: build the server (eris)
+            runner: ubuntu-24.04-arm
+            attr: packages.aarch64-linux.storyteller-server
+          - name: build the worker (eos)
+            runner: macos-latest
+            attr: packages.aarch64-darwin.estie
+          - name: start both in a NixOS test
+            runner: ubuntu-latest
+            attr: checks.x86_64-linux.nixos
+    steps:
+      - uses: cachix/install-nix-action@v31
+        with:
+          # The test runs in a container that needs its own range of user IDs.
+          extra_nix_config: |
+            extra-experimental-features = auto-allocate-uids cgroups
+            auto-allocate-uids = ${{ runner.os == 'Linux' }}
+            extra-system-features = ${{ runner.os == 'Linux' && 'uid-range' || '' }}
+      - uses: actions/download-artifact@v5
+        if: needs.prepare.outputs.bundle == 'true' # Not if the fork already has the commit.
+        with:
+          name: storyteller
+      - name: Build
+        env:
+          GIT_LFS_SKIP_SMUDGE: 1
+        run: |
+          git clone --quiet --single-branch --branch nix-native https://gitlab.com/kothavade/storyteller.git src
+          if [ -f storyteller.bundle ]; then
+            git -C src fetch --quiet https://gitlab.com/storyteller-platform/storyteller.git main
+            git -C src fetch --quiet ../storyteller.bundle candidate
+            git -C src checkout --quiet FETCH_HEAD
+          fi
+          git -C src log -1 --oneline
+          nix build "./src#${{ matrix.attr }}" --no-link --print-build-logs
+
+  publish:
+    name: update the fork and deploy
+    needs: [prepare, build]
+    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/download-artifact@v5
+        if: needs.prepare.outputs.bundle == 'true'
+        with:
+          name: storyteller
+
+      - name: Push to the fork and lock it
+        env:
+          FORK_KEY: ${{ secrets.STORYTELLER_FORK_KEY }}
+          GIT_SSH_COMMAND: ssh -i ${{ runner.temp }}/fork-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${{ github.workspace }}/scripts/gitlab-known-hosts
+        run: |
+          (umask 077 && printf '%s\n' "$FORK_KEY" > "$RUNNER_TEMP/fork-key")
+          bash scripts/update-storyteller.sh publish
+          rm "$RUNNER_TEMP/fork-key"
+
       - name: Evaluate both Storyteller hosts
-        if: steps.versions.outputs.changed == 'true'
         run: |
           nix eval --raw .#darwinConfigurations.eos.system.drvPath
           nix eval --raw .#nixosConfigurations.eris.config.system.build.toplevel.drvPath
 
-      - name: Commit and push input changes
-        if: steps.versions.outputs.changed == 'true'
+      - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: update Storyteller" -- flake.lock
+          git add flake.lock machines/eris/storyteller-version
+          git commit -m "chore: update Storyteller"
           git push origin HEAD:main

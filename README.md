@@ -37,8 +37,9 @@ machine is off, offline or still building. `services` holds the state of the ser
 To add a machine, register its host key and set `deployReport.enable`:
 `gh repo deploy-key add /etc/ssh/ssh_host_ed25519_key.pub -R kothavade/deploy-reports --allow-write -t $(hostname -s)`
 
-Inputs are bumped weekly by CI (`.github/workflows/update-flake-lock.yml`), which commits to
-`main` only if every machine still evaluates and comin's Darwin activation tests pass.
+Inputs other than Storyteller are bumped weekly by CI (`.github/workflows/update-flake-lock.yml`),
+which commits to `main` only if every machine still evaluates and comin's Darwin activation tests
+pass.
 
 Upstream comin supports Darwin generations with or without `activate-user`. CI checks
 both forms, including activation failures, using temporary generations. Keep the no-op
@@ -68,6 +69,43 @@ make update   # bump flake inputs locally
 
 The macOS profile includes `nixfmt`. Run `git config core.hooksPath .githooks` once per clone
 to enable the tracked pre-commit hook. Run `nix fmt` to format the whole repository.
+
+## Storyteller
+
+Eris runs the server and eos the transcription worker, both from the `nix-native` branch of
+[our fork](https://gitlab.com/kothavade/storyteller/-/tree/nix-native). Every day
+`.github/workflows/update-storyteller.yml`
+
+1. merges upstream's `main` into it and updates the Nix hashes,
+2. builds the server on ARM Linux and the worker on Apple silicon, and starts both in a NixOS test,
+3. pushes the result to `nix-native`, and locks it here, which deploys it.
+
+It stops at the first step that fails, and the machines stay on the version they have. GitHub
+mails about it, and the error in the run says what broke. It merges rather than rebases because the
+revisions in older `flake.lock`s have to stay on the branch.
+
+**To fix a conflict or a broken build**, commit `scripts/storyteller-fix.sh` and run the workflow
+again. It runs in the fork's working tree after the merge, before the hashes are updated, and has to
+leave no conflict markers: `git checkout --theirs FILE`, `sed`, or writing out a whole file. The
+result becomes part of the branch, and the script is deleted once that is deployed. To try it first,
+push it to a `ci/...` branch and run the workflow there, which merges and builds but publishes nothing:
+`gh workflow run update-storyteller.yml --ref ci/NAME`.
+
+**To go back to an older version**, turn off the workflow (`gh workflow disable
+update-storyteller.yml`), then revert the "update Storyteller" commit. Before each new version
+starts, eris copies the database to `/var/lib/storyteller/backups/before-update-DATE-BUILD.db`,
+where BUILD is the start of the new version's store hash, and keeps the newest 10. If that version
+migrated the database, stop `storyteller`, delete `storyteller.db-wal` and `-shm` in
+`/var/lib/storyteller/data`, put the copy there as `storyteller.db`, owned by `storyteller`, and
+start it again.
+
+The workflow pushes with a deploy key that can write to the fork and nothing else, in the
+`STORYTELLER_FORK_KEY` secret. Without it, the workflow only follows the branch. To make a new one,
+run this on a Mac, then paste the key under Deploy keys on the page it opens, with write permissions:
+
+```sh
+bash -c 'k=$(mktemp -d)/key; ssh-keygen -qt ed25519 -N "" -C storyteller-sync -f $k && gh secret set STORYTELLER_FORK_KEY -R kothavade/nix-config < $k && pbcopy < $k.pub && open https://gitlab.com/kothavade/storyteller/-/settings/repository; rm -f $k'
+```
 
 ## Claude Code on eris
 

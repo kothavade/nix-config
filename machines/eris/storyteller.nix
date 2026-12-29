@@ -1,5 +1,7 @@
 {
+  config,
   inputs,
+  lib,
   pkgs,
   ...
 }:
@@ -8,6 +10,8 @@ let
   dataDir = "${base}/data";
   secretKeyFile = "${base}/secret-key";
   ghostStoryKeyFile = "${base}/ghost-story-key";
+  # The store hash of the server, to back up the database once per version.
+  build = lib.substring 0 8 (baseNameOf (toString config.services.storyteller.package));
 in
 {
   imports = [ inputs.storyteller.nixosModules.storyteller ];
@@ -29,8 +33,8 @@ in
       ctcServerApiKey_file = ghostStoryKeyFile;
     };
     # The version that Storyteller shows and picks its changelog by, which its images get from the
-    # release tag. Without it, it calls itself 2.14.
-    environment.CI_COMMIT_TAG = "web-v3.0.0-beta.72";
+    # release tag. Without it, it calls itself 2.14. The daily update writes this file.
+    environment.CI_COMMIT_TAG = lib.fileContents ./storyteller-version;
   };
   systemd.services.storyteller = {
     requires = [ "storyteller-state.service" ];
@@ -68,6 +72,18 @@ in
           echo "Backed up the database to $backup"
         fi
         chown -R storyteller:storyteller ${dataDir}
+      fi
+
+      # A new version can migrate the database when it starts, which older ones can't undo. The
+      # version is part of this script, so a deploy that changes it stops the server and runs this.
+      if [ -s ${dataDir}/storyteller.db ] && ! ls ${base}/backups/before-update-*-${build}.db >/dev/null 2>&1; then
+        backup=${base}/backups/before-update-$(date +%Y%m%d-%H%M%S)-${build}.db
+        install -d -m 0700 ${base}/backups
+        sqlite3 -bail ${dataDir}/storyteller.db ".backup '$backup.tmp'"
+        mv "$backup.tmp" "$backup"
+        echo "Backed up the database to $backup"
+        # Keep the newest 10. The names sort by date.
+        printf '%s\n' ${base}/backups/before-update-*.db | head -n -10 | xargs -r rm --
       fi
 
       if [ ! -s ${secretKeyFile} ]; then
