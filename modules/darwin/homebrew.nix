@@ -18,13 +18,16 @@ in
       cleanup = "zap";
     };
     casks = [
+      # Anomaly's tap. The full name is what taps and trusts it.
+      "anomalyco/tap/switchblade"
       "bitwarden"
+      "claude"
+      "claude-duet"
       "ghostty@tip"
       "helium-browser"
       "iina"
       "karabiner-elements"
       "obsidian"
-      "raycast"
       "zed"
       "zoom"
     ];
