@@ -29,6 +29,7 @@ in
       "iina"
       "karabiner-elements"
       "obsidian"
+      "rex-app"
       "zed"
       "zoom"
     ];
