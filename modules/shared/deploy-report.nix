@@ -100,18 +100,35 @@ let
         : >log.txt
         # Only on this testing branch: what Pared printed, and what is left of the models.
         {
-          echo "== mounts"
-          /sbin/mount | grep -v 'nix' || true
-          echo "== holders"
-          /usr/sbin/lsof -nP 2>/dev/null | grep 'UAF_FM_GenerativeModels' | cut -c1-260 | head -n 20 || true
-          echo "== first cleanup"
-          for p in "eventMessage CONTAINS '_removeDescriptorFromFilesystem'" "eventMessage CONTAINS 'reviewed all downloadedDescriptors'" "eventMessage CONTAINS 'purged'"; do
-            echo "-- $p"
-            timeout 60 /usr/bin/log show --start '2026-12-30 02:41:00' --end '2026-12-30 02:41:12' --style compact --predicate "process == 'mobileassetd' AND $p" | grep -oE '^[0-9: .-]+|specifier:com[^|]*|removeDescriptors:[0-9]+|notRemovedStillLocked:[0-9]+|SUCCESS|unable to [a-z ]+|filesystem:[0-9]{5,}|AssetsV2/[^ ,|"]*' | paste -sd' ' - | cut -c1-5000 || true
+          echo "== boot"
+          /usr/sbin/sysctl -n kern.boottime || true
+          /bin/date
+          /bin/ps axo pid,lstart,command | grep -iE 'qbittorrent|mousehole|estie|tailscaled|comin ' | grep -v grep | cut -c1-170 || true
+          for l in eos-native-qbittorrent eos-native-mousehole estie; do
+            echo "-- $l"
+            /bin/launchctl print "system/org.nixos.$l" | grep -E '^.(state|runs|last exit code) =' || true
+          done
+          echo "== cleanup"
+          grep -A 14 'Removing disabled Apple' /var/log/comin.log | tail -n 15 | cut -c1-400 || true
+          echo "== folders (links = entries + 2)"
+          for d in GenerativeModels Visual CodeLM; do
+            for q in "" /purpose_auto; do
+              /usr/bin/stat -f '%l links, changed %Sc, %N' "/System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_$d$q" || true
+            done
+          done
+          /bin/ls -la /System/Library/AssetsV2/locks/com.apple.UnifiedAssetFramework/com.apple.modelcatalog || true
+          /bin/ls -la /Users/ved/.local/state/pared || true
+          echo "== mobileassetd since boot"
+          timeout 80 /usr/bin/log show --last 30m --style compact --predicate "process == 'mobileassetd' AND eventMessage CONTAINS 'GenerativeModels' AND (eventMessage CONTAINS 'purged' OR eventMessage CONTAINS 'liminate' OR eventMessage CONTAINS 'unable to remove')" | cut -c1-420 | tail -n 40 || true
+          for args in "models status foundationModels" "profile status"; do
+            echo "== pared $args"
+            # shellcheck disable=SC2086
+            timeout 60 /bin/launchctl asuser 501 /usr/bin/sudo -u ved --set-home /etc/profiles/per-user/ved/bin/pared $args 2>&1 | head -c 4000 || true
           done
           echo "== disk"
           /bin/df -h /System/Volumes/Data || true
-          /usr/sbin/sysctl -n kern.boottime || true
+          echo "== lookups that failed, by hour"
+          grep 'no such host' /var/log/comin.log | grep -oE '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]' | uniq -c | tail -n 30 || true
         } >log.txt 2>&1
         git add report.json log.txt
         git -c user.name=${host} -c user.email=deploy-report@${host} commit -q --allow-empty \
