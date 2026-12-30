@@ -100,21 +100,18 @@ let
         : >log.txt
         # Only on this testing branch: what Pared printed, and what is left of the models.
         {
-          echo "== cleanup"
-          grep -A 14 'Removing disabled Apple' /var/log/comin.log | tail -n 14 || true
-          echo "== folders (links = entries + 2)"
-          for d in /System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels /System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels/purpose_auto; do
-            /usr/bin/stat -f '%l links, changed %Sc, %N' "$d" || true
-            /bin/ls -la "$d" || true
-            /usr/bin/du -sh "$d" || true
+          echo "== mounts"
+          /sbin/mount | grep -v 'nix' || true
+          echo "== holders"
+          /usr/sbin/lsof -nP 2>/dev/null | grep 'UAF_FM_GenerativeModels' | cut -c1-260 | head -n 20 || true
+          echo "== first cleanup"
+          for p in "eventMessage CONTAINS '_removeDescriptorFromFilesystem'" "eventMessage CONTAINS 'reviewed all downloadedDescriptors'" "eventMessage CONTAINS 'purged'"; do
+            echo "-- $p"
+            timeout 60 /usr/bin/log show --start '2026-12-30 02:41:00' --end '2026-12-30 02:41:12' --style compact --predicate "process == 'mobileassetd' AND $p" | grep -oE '^[0-9: .-]+|specifier:com[^|]*|removeDescriptors:[0-9]+|notRemovedStillLocked:[0-9]+|SUCCESS|unable to [a-z ]+|filesystem:[0-9]{5,}|AssetsV2/[^ ,|"]*' | paste -sd' ' - | cut -c1-5000 || true
           done
-          echo "== locks"
-          /bin/ls -laR /System/Library/AssetsV2/locks/com.apple.UnifiedAssetFramework | head -n 60 || true
-          echo "== mobileassetd"
-          timeout 90 /usr/bin/log show --last 30m --style compact --predicate "process == 'mobileassetd' AND category == 'AutoControl' AND (eventMessage CONTAINS '_eliminateCompleteIfAllDone' OR eventMessage CONTAINS '_removeAllContentForEliminateTracker')" | cut -c1-900 | tail -n 40 || true
           echo "== disk"
           /bin/df -h /System/Volumes/Data || true
-          /usr/sbin/diskutil info / | grep -i 'free\|purge' || true
+          /usr/sbin/sysctl -n kern.boottime || true
         } >log.txt 2>&1
         git add report.json log.txt
         git -c user.name=${host} -c user.email=deploy-report@${host} commit -q --allow-empty \
