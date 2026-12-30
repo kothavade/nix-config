@@ -263,6 +263,27 @@
         "type": "github"
       }
     },
+    "pared": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798065412,
+        "narHash": "sha256-mOAf3nLDYgXpBRlNSE4la0M+uaol5Kxi7XjE1z8zCOQ=",
+        "owner": "4evy",
+        "repo": "pared",
+        "rev": "6e620924b4110112b64e270aeaf2a6426b780574",
+        "type": "github"
+      },
+      "original": {
+        "owner": "4evy",
+        "repo": "pared",
+        "rev": "6e620924b4110112b64e270aeaf2a6426b780574",
+        "type": "github"
+      }
+    },
     "rex": {
       "inputs": {
         "nixpkgs": "nixpkgs_4"
@@ -287,6 +308,7 @@
         "llm-agents": "llm-agents",
         "nixpkgs": "nixpkgs_3",
         "no-clown-fiesta-ghostty": "no-clown-fiesta-ghostty",
+        "pared": "pared",
         "rex": "rex",
         "storyteller": "storyteller"
       }
