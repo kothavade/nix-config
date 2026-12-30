@@ -1,0 +1,36 @@
+# Temporary, only on this branch.
+name: try pared
+on:
+  push:
+    branches: ["ci/pared"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - name: Build
+        run: |
+          sw_vers; df -h / /nix | cat
+          hm=darwinConfigurations.eos.config.home-manager.users.ved
+          time nix build ".#$hm.programs.pared.package" -o pared --print-build-logs
+          time nix build ".#$hm.home.activationPackage" -o hm
+          df -h /nix | cat
+      - name: Try what the activation does
+        run: |
+          set +e
+          grep -n 'defaults.*import\|pared-cleanup' hm/activate
+          grep -o '/usr/bin/defaults  *import .*' hm/activate | while read -r l; do echo "+ $l"; bash -c "$l"; echo "exit $?"; done
+          p=pared/bin/pared; pol=$(readlink -f hm/home-files/.config/pared/policy.json)
+          $p --version
+          for a in "models check" "models cleanup --policy $pol --review" "models status" ; do
+            echo "== $a"; $p $a; echo "exit $?"
+          done
+          c=$(grep -o '/nix/store/[^ ]*-pared-cleanup' hm/activate | head -1); cat "$c"
+          echo "== asuser cleanup"
+          sudo launchctl asuser "$(id -u)" sudo -u "$USER" --set-home "$PWD/$p" models cleanup --policy "$pol"; echo "exit $?"
+          plutil -lint hm/home-files/.config/pared/disable-apple-intelligence.mobileconfig
+          cat hm/home-files/.config/pared/disable-apple-intelligence.mobileconfig
