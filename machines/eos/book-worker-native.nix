@@ -73,15 +73,19 @@ let
   };
 in
 {
-  launchd.daemons.eos-native-qbittorrent.serviceConfig = common // {
-    ProgramArguments = [ "${startQbt}/bin/start-eos-native-qbittorrent" ];
-    StandardOutPath = "${state}/qbittorrent.log";
-    StandardErrorPath = "${state}/qbittorrent.log";
-    ExitTimeOut = 300;
+  # `command` waits for the Nix store to be mounted. With ProgramArguments, launchd looks for the
+  # program too early after a restart and gives up on it.
+  launchd.daemons.eos-native-qbittorrent = {
+    command = "${startQbt}/bin/start-eos-native-qbittorrent";
+    serviceConfig = common // {
+      StandardOutPath = "${state}/qbittorrent.log";
+      StandardErrorPath = "${state}/qbittorrent.log";
+      ExitTimeOut = 300;
+    };
   };
   launchd.daemons.eos-native-mousehole = {
+    command = "${startMousehole}/bin/start-eos-native-mousehole";
     serviceConfig = common // {
-      ProgramArguments = [ "${startMousehole}/bin/start-eos-native-mousehole" ];
       StandardOutPath = "${state}/mousehole.log";
       StandardErrorPath = "${state}/mousehole.log";
     };
