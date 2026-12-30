@@ -98,29 +98,9 @@ let
         echo "$report" >report.json
         # Only taken when the outcome changes, because comin's log never stops growing.
         : >log.txt
-        # Only on this testing branch: what Pared printed, and what is left of the models.
-        {
-          echo "== cleanup"
-          grep -A 14 'Removing disabled Apple' /var/log/comin.log | tail -n 15 | cut -c40-300 || true
-          /usr/bin/stat -f '%l links, changed %Sc, %N' /System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels/purpose_auto || true
-          # Pieces removed since the restart, as id and bytes, and when each was downloaded.
-          timeout 100 /usr/bin/log show --start '2026-12-30 10:28:40' --style compact --predicate "process == 'mobileassetd' AND eventMessage CONTAINS '_removeDescriptorFromFilesystem} ' AND eventMessage CONTAINS 'dropDescriptor'" >/tmp/pared-dropped.txt || true
-          echo "== removed since the restart"
-          gawk 'match($0, /assetType:([^|]*)/, t) { r = /unable to/ ? "FAILED" : "removed"; k = $1 " " substr($2, 1, 5) " " r " " t[1]; n[k]++; if (match($0, /network:([0-9]+)/, m)) b[k] += m[1] } END { for (k in n) printf "%s: %d pieces, %.2f GB\n", k, n[k], b[k] / 1e9 }' /tmp/pared-dropped.txt | sort || true
-          rm -f /tmp/pared-dropped.txt
-          echo "== downloads by minute"
-          timeout 200 /usr/bin/log show --start '2026-12-30 02:42:00' --style compact --predicate "process == 'mobileassetd' AND eventMessage CONTAINS 'UAF.FM.GenerativeModels' AND (eventMessage CONTAINS 'DownloadSucceeded' OR eventMessage CONTAINS 'startDownload' OR eventMessage CONTAINS 'START_DOWNLOAD' OR eventMessage CONTAINS 'NEED_LOCK' OR eventMessage CONTAINS 'DOWNLOAD_SET' OR eventMessage CONTAINS 'NEED_SET')" >/tmp/pared-dl.txt || true
-          wc -l /tmp/pared-dl.txt || true
-          cut -c1-16 /tmp/pared-dl.txt | sort | uniq -c | tail -n 40 || true
-          grep -oE 'requestMessage:[^|]*\|specifier[^|]*' /tmp/pared-dl.txt | cut -c1-260 | sort | uniq -c | sort -rn | head -n 8 || true
-          head -n 4 /tmp/pared-dl.txt | cut -c1-900 || true
-          rm -f /tmp/pared-dl.txt
-          echo "== who asks for the models"
-          timeout 100 /usr/bin/log show --start '2026-12-30 10:19:00' --style compact --predicate "process == 'assetsubscriptiond' AND (eventMessage CONTAINS[c] 'subscri') AND eventMessage CONTAINS 'modelcatalog'" | cut -c1-500 | head -n 25 || true
-          echo "== disk"
-          /bin/df -h /System/Volumes/Data || true
-          grep 'no such host' /var/log/comin.log | tail -n 2 | cut -c1-500 || true
-        } >log.txt 2>&1
+        case "$result" in
+          *failed) comin_log >log.txt ;;
+        esac
         git add report.json log.txt
         git -c user.name=${host} -c user.email=deploy-report@${host} commit -q --allow-empty \
           -m "$(jq -r '"\(.result): \(.attempted_commit // .running_commit // "unknown" | .[:7])"' <<<"$report")"
