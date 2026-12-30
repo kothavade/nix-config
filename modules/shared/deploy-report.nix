@@ -100,17 +100,21 @@ let
         : >log.txt
         # Only on this testing branch: what Pared printed, and what is left of the models.
         {
-          echo "== comin.log"
-          grep -A 40 'Removing disabled Apple' /var/log/comin.log | tail -n 80 || true
-          echo "== state"
-          ls -la /Users/ved/.local/state/pared || true
-          for args in "models check" "models status" "status" "profile status"; do
-            echo "== pared $args"
-            # shellcheck disable=SC2086
-            timeout 60 /bin/launchctl asuser 501 /usr/bin/sudo -u ved --set-home /etc/profiles/per-user/ved/bin/pared $args 2>&1 | head -c 12000 || true
+          echo "== cleanup"
+          grep -A 14 'Removing disabled Apple' /var/log/comin.log | tail -n 14 || true
+          echo "== folders (links = entries + 2)"
+          for d in /System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels /System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels/purpose_auto; do
+            /usr/bin/stat -f '%l links, changed %Sc, %N' "$d" || true
+            /bin/ls -la "$d" || true
+            /usr/bin/du -sh "$d" || true
           done
+          echo "== locks"
+          /bin/ls -laR /System/Library/AssetsV2/locks/com.apple.UnifiedAssetFramework | head -n 60 || true
+          echo "== mobileassetd"
+          timeout 90 /usr/bin/log show --last 30m --style compact --predicate "process == 'mobileassetd' AND category == 'AutoControl' AND (eventMessage CONTAINS '_eliminateCompleteIfAllDone' OR eventMessage CONTAINS '_removeAllContentForEliminateTracker')" | cut -c1-900 | tail -n 40 || true
           echo "== disk"
           /bin/df -h /System/Volumes/Data || true
+          /usr/sbin/diskutil info / | grep -i 'free\|purge' || true
         } >log.txt 2>&1
         git add report.json log.txt
         git -c user.name=${host} -c user.email=deploy-report@${host} commit -q --allow-empty \
