@@ -18,7 +18,8 @@ in
       cleanup = "zap";
     };
     casks = [
-      # Anomaly's tap. The full name is what taps and trusts it.
+      # Anomaly's tap. The full names are what taps and trusts it.
+      "anomalyco/tap/hex"
       "anomalyco/tap/switchblade"
       "bitwarden"
       "claude"
