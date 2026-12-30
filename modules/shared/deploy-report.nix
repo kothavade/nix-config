@@ -98,9 +98,20 @@ let
         echo "$report" >report.json
         # Only taken when the outcome changes, because comin's log never stops growing.
         : >log.txt
-        case "$result" in
-          *failed) comin_log >log.txt ;;
-        esac
+        # Only on this testing branch: what Pared printed, and what is left of the models.
+        {
+          echo "== comin.log"
+          grep -A 40 'Removing disabled Apple' /var/log/comin.log | tail -n 80 || true
+          echo "== state"
+          ls -la /Users/ved/.local/state/pared || true
+          for args in "models check" "models status" "status" "profile status"; do
+            echo "== pared $args"
+            # shellcheck disable=SC2086
+            timeout 60 /bin/launchctl asuser 501 /usr/bin/sudo -u ved --set-home /etc/profiles/per-user/ved/bin/pared $args 2>&1 | head -c 12000 || true
+          done
+          echo "== disk"
+          /bin/df -h /System/Volumes/Data || true
+        } >log.txt 2>&1
         git add report.json log.txt
         git -c user.name=${host} -c user.email=deploy-report@${host} commit -q --allow-empty \
           -m "$(jq -r '"\(.result): \(.attempted_commit // .running_commit // "unknown" | .[:7])"' <<<"$report")"
