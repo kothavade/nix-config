@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The two halves of .github/workflows/update-storyteller.yml. See "Storyteller" in the README.
+# The steps of .github/workflows/update-storyteller.yml. See "Storyteller" in the README.
 #
+#   check-key        Fail early if the fork wouldn't take a push.
 #   prepare [merge]  Find the commit to deploy, and leave it as `candidate` in ./storyteller. With
 #                    `merge`, that is the fork's branch plus everything new on upstream's main.
 #   publish          Push `candidate` to the fork and lock it here. Runs only once it has been built.
@@ -28,6 +29,25 @@ commit() {
   in_src -c user.name="github-actions[bot]" \
     -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     -c commit.gpgsign=false commit --quiet "$@"
+}
+
+# Lets git and git-lfs push with the key in $FORK_KEY.
+use_key() {
+  local dir
+  dir=$(mktemp -d)
+  trap "rm -r $dir" EXIT
+  (umask 077 && printf '%s\n' "$FORK_KEY" >"$dir/key")
+  export GIT_SSH_COMMAND="ssh -i $dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$root/scripts/gitlab-known-hosts"
+}
+
+check-key() {
+  [ -n "${FORK_KEY:-}" ] || return 0
+  use_key
+  local dir
+  dir=$(mktemp -d)
+  git clone --quiet --depth 1 --branch "$branch" --no-checkout "$fork" "$dir"
+  git -C "$dir" push --dry-run "$fork_ssh" "HEAD:refs/heads/$branch" ||
+    fail "GitLab refused the Storyteller key" "The key in STORYTELLER_FORK_KEY can't push to the fork. Its public half has to be a deploy key there with write permissions; see README.md, \"Storyteller\"."
 }
 
 clone() {
@@ -109,6 +129,7 @@ push_lfs() {
 }
 
 publish() {
+  use_key
   clone
   if [ -f "$root/storyteller.bundle" ]; then
     in_src fetch --quiet "$root/storyteller.bundle" candidate

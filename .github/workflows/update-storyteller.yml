@@ -34,6 +34,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
+
+      - name: Check that the fork takes the key
+        env:
+          FORK_KEY: ${{ secrets.STORYTELLER_FORK_KEY }}
+        run: bash scripts/update-storyteller.sh check-key
+
       - uses: cachix/install-nix-action@v31
 
       - name: Merge upstream's main and update the Nix hashes
@@ -120,11 +126,7 @@ jobs:
       - name: Push to the fork and lock it
         env:
           FORK_KEY: ${{ secrets.STORYTELLER_FORK_KEY }}
-          GIT_SSH_COMMAND: ssh -i ${{ runner.temp }}/fork-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${{ github.workspace }}/scripts/gitlab-known-hosts
-        run: |
-          (umask 077 && printf '%s\n' "$FORK_KEY" > "$RUNNER_TEMP/fork-key")
-          bash scripts/update-storyteller.sh publish
-          rm "$RUNNER_TEMP/fork-key"
+        run: bash scripts/update-storyteller.sh publish
 
       - name: Evaluate both Storyteller hosts
         run: |
