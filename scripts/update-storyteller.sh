@@ -124,8 +124,9 @@ publish() {
   nix flake update storyteller
   [ "$(jq -r .nodes.storyteller.locked.rev flake.lock)" = "$(in_src rev-parse candidate)" ] ||
     fail "Storyteller moved" "$branch changed while it was being built. The next run picks it up."
-  # The release that it is based on, which the app shows as its version.
-  in_src describe --tags --abbrev=0 --match 'web-v*' candidate >"$version_file"
+  # The release that it is based on, which the app shows as its version. Not a nightly one: the app
+  # takes those for newer than any beta, and would never show the changes in the next one.
+  in_src describe --tags --abbrev=0 --match 'web-v*' --exclude '*-nightly.*' candidate >"$version_file"
   git rm --quiet --ignore-unmatch "$fix"
 }
 
