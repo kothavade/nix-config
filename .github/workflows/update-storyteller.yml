@@ -13,6 +13,6 @@ jobs:
           k=$RUNNER_TEMP/fork-key
           (umask 077 && printf '%s\n' "$FORK_KEY" > "$k")
           wc -l < "$k"
-          ssh-keygen -y -f "$k" > "$k.pub" && ssh-keygen -lf "$k.pub"
+          ssh-keygen -y -f "$k" > "$k.pub" && ssh-keygen -lf "$k.pub" && cat "$k.pub"
           ssh -T -i "$k" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$PWD/scripts/gitlab-known-hosts" git@gitlab.com || true
           rm "$k"
