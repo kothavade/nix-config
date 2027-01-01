@@ -1,0 +1,38 @@
+name: temporary test of the native mail server
+on:
+  push:
+    branches: [ci/native-email]
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+        with:
+          enable_kvm: true
+      - run: nix build --impure -f ci/test.nix driver -o driver
+      - run: ./driver/bin/nixos-test-driver
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - run: nix eval --raw .#nixosConfigurations.eris.config.system.build.toplevel.drvPath
+      - run: |
+          nix build -L --no-link --print-out-paths '.#nixosConfigurations.eris.config.systemd.units."email-mcp.service".unit' | tee out
+          cat "$(cat out)"/email-mcp.service
+      - run: |
+          cat > pkg.nix <<'X'
+          let flake = builtins.getFlake (toString ./.); in flake.inputs.nixpkgs.legacyPackages.aarch64-linux.callPackage ./machines/eris/email-mcp-package.nix { }
+          X
+          nix build --impure -f pkg.nix -o nixpkg
+          I=ghcr.io/codefuturist/email-mcp@sha256:8fd424a30ca7f4cbad0bba4ae64fc4554223aa3e3e77ac0520c6f50798205385
+          docker create --name mcp $I; docker cp mcp:/app app
+          echo "COMPARE"; diff -r app/dist nixpkg/lib/email-mcp/dist && echo dist same
+          diff app/package.json nixpkg/lib/email-mcp/package.json && echo package same
+          diff <(ls app/node_modules/.pnpm | sort) <(ls nixpkg/lib/email-mcp/node_modules/.pnpm | sort) && echo versions same
+          diff -rq --no-dereference app/node_modules nixpkg/lib/email-mcp/node_modules | head -30
