@@ -18,6 +18,10 @@ Push to `main`: [comin](https://github.com/nlewo/comin) on every machine pulls i
 within a minute. Push to `testing-<hostname>` to try something on one machine first.
 `comin status` shows what each machine is running.
 
+A new kernel or initrd needs a restart, which eris does by itself at 4 AM
+(`machines/eris/reboot-if-needed.nix`). If it can't, `reboot-if-needed.service` shows up under
+`failed_units` in its deploy report.
+
 ### Checking a deploy
 
 CI only evaluates, so a green run does not mean a machine built or switched. eris and eos report
