@@ -9,6 +9,7 @@
 {
   config,
   inputs,
+  lib,
   pkgs,
   user,
   ...
@@ -37,13 +38,30 @@ let
     '';
   };
 
+  # Where Claude Code saves that Remote Control is enabled and the folder is trusted.
+  allowed = pkgs.writeShellApplication {
+    name = "claude-remote-allowed";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      jq -e '.remoteDialogSeen and .projects["${workDir}"].hasTrustDialogAccepted' \
+        ${home}/.claude.json >/dev/null 2>&1
+    '';
+  };
+
+  # The setup was finished, or stopped after everything it needed was saved.
+  ready = pkgs.writeShellApplication {
+    name = "claude-remote-ready";
+    runtimeInputs = [ allowed ];
+    text = "[ -e ${marker} ] || { [ ! -e ${stateDir}/failed ] && claude-remote-allowed; }";
+  };
+
   setup = pkgs.writeShellApplication {
     name = "claude-remote-setup";
     runtimeInputs = [
       claude
       pkgs.coreutils
-      pkgs.jq
       pkgs.systemd
+      ready
     ];
     text = ''
       if [ "$(id -un)" != ${user} ]; then
@@ -57,24 +75,19 @@ let
       cd ${workDir}
       claude auth login
 
-      # Where Claude Code saves that Remote Control is enabled and the folder is trusted. Should a
-      # later version save them elsewhere, Ctrl+C still hands over.
-      allowed() {
-        jq -e '.remoteDialogSeen and .projects["${workDir}"].hasTrustDialogAccepted' \
-          ${home}/.claude.json >/dev/null 2>&1
-      }
       # After a start that failed, leave the server up for whatever else it asks.
-      if [ ! -e ${marker} ] && { [ -e ${stateDir}/failed ] || ! allowed; }; then
+      if ! claude-remote-ready; then
         echo
         echo "Claude will now ask to trust ${workDir} and to enable Remote Control."
         echo "Say yes to both. The service then takes over by itself. If Claude says Connected and"
         echo "stays there, press Ctrl+C."
         echo
-        # Ends the server below once both are saved. The service can start from then on, even if
+        # Ends the server below once both are saved. Should a later version save them elsewhere,
+        # Ctrl+C still hands over. The service can start from then on, even if
         # this terminal goes away first.
         pidfile="$XDG_RUNTIME_DIR/claude-remote-setup.pid"
         (
-          until [ ! -e ${stateDir}/failed ] && allowed; do sleep 1; done
+          until claude-remote-ready; do sleep 1; done
           touch ${marker}
           # Let it finish connecting, so that it also disconnects properly.
           sleep 5
@@ -130,7 +143,6 @@ in
     description = "Claude Code Remote Control";
     unitConfig = {
       ConditionUser = user;
-      ConditionPathExists = marker;
       # The server exits after about 10 minutes offline, so keep retrying for as long as it takes.
       StartLimitIntervalSec = 0;
     };
@@ -138,8 +150,11 @@ in
     # A deploy should not kill the session that pushed it. The nightly check applies updates.
     restartIfChanged = false;
     serviceConfig = {
+      # Skips the service, rather than failing it, until the setup has been run.
+      ExecCondition = lib.getExe ready;
       ExecStart = "${server}/bin/claude-remote-control";
-      WorkingDirectory = workDir;
+      # The dash allows for the folder not being there before the setup.
+      WorkingDirectory = "-${workDir}";
       Restart = "always";
       # Back off from 10 seconds to 5 minutes, which is also the pace while signed out.
       RestartSec = "10s";
@@ -166,6 +181,13 @@ in
         systemctl --user daemon-reload
         # Leaves the server alone if it is not running.
         systemctl --user try-restart ${unit}
+      fi
+      # Take over from a setup that was never finished, once its terminal is gone.
+      if [ ! -e ${marker} ] && ${lib.getExe ready} \
+        && ! readlink /proc/[0-9]*/exe 2>/dev/null | grep -q -e -claude-code-; then
+        mkdir -p ${stateDir}
+        touch ${marker}
+        systemctl --user start ${unit}
       fi
     '';
   };
