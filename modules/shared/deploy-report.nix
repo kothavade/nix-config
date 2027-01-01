@@ -39,7 +39,19 @@ let
       ''
     else
       ''
-        service_state() { systemctl show --property=ActiveState --value "$1"; }
+        service_state() {
+          case "$1" in
+            # Asks the user's own systemd, as that user, without opening a login session.
+            */*)
+              local user="''${1%%/*}" uid
+              uid="$(id -u "$user")"
+              setpriv --reuid="$uid" --regid="$(id -g "$user")" --clear-groups \
+                env XDG_RUNTIME_DIR="/run/user/$uid" \
+                systemctl --user show --property=ActiveState --value "''${1#*/}" || echo unknown
+              ;;
+            *) systemctl show --property=ActiveState --value "$1" ;;
+          esac
+        }
         failed_units() { systemctl list-units --state=failed --plain --no-legend | awk '{ print $1 }'; }
         comin_log() { journalctl --unit=comin --lines=50 --no-pager --output=cat || true; }
       '';
@@ -55,7 +67,10 @@ let
       pkgs.jq
       pkgs.openssh
     ]
-    ++ lib.optional (!isDarwin) config.systemd.package;
+    ++ lib.optionals (!isDarwin) [
+      config.systemd.package
+      pkgs.util-linux
+    ];
     text = ''
       umask 077
       mkdir -p ${state}/repo
@@ -121,7 +136,7 @@ in
   options.deployReport.services = lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default = [ ];
-    description = "Services whose state goes into the report: systemd units, or launchd daemons by their name in this config.";
+    description = "Services whose state goes into the report: systemd units (a user's own as `user/unit`), or launchd daemons by their name in this config.";
   };
 
   config = lib.mkIf cfg.enable (

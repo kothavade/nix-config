@@ -16,6 +16,7 @@
     "cloudflared-storyteller.service"
     "email-mcp.service"
     "tailscaled.service"
+    "${user}/claude-remote-control.service"
   ];
 
   boot.tmp.cleanOnBoot = true;

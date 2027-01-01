@@ -120,7 +120,8 @@ bash -c 'k=$(mktemp -d)/key; ssh-keygen -qt ed25519 -N "" -C storyteller-sync -f
 `machines/eris/claude-remote-control.nix` keeps `claude remote-control` running as `ved` in
 `~/claude`, so sessions on eris can be started from claude.ai or the Claude app. The account has
 passwordless sudo, so those sessions can become root. The service stays off until you run
-`claude-remote-setup` on eris (as `ved`, no sudo), which signs in and turns it on. After that it
+`claude-remote-setup` on eris (as `ved`, no sudo), which signs in, turns it on and says whether it is
+running. eris's deploy report lists it as `ved/claude-remote-control.service`. After that it
 starts at boot, restarts when it fails, and moves to newly deployed versions overnight. Only the
 sign-in can't be automated: it lasts a few weeks (`claude auth status --text` shows the date), so
 run the setup again before it ends. `systemctl --user stop claude-remote-control` turns it off

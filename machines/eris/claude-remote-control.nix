@@ -42,6 +42,7 @@ let
     runtimeInputs = [
       claude
       pkgs.coreutils
+      pkgs.jq
       pkgs.systemd
     ];
     text = ''
@@ -56,31 +57,62 @@ let
       cd ${workDir}
       claude auth login
 
-      if [ ! -e ${marker} ]; then
+      # Where Claude Code saves that Remote Control is enabled and the folder is trusted. Should a
+      # later version save them elsewhere, Ctrl+C still hands over.
+      allowed() {
+        jq -e '.remoteDialogSeen and .projects["${workDir}"].hasTrustDialogAccepted' \
+          ${home}/.claude.json >/dev/null 2>&1
+      }
+      # After a start that failed, leave the server up for whatever else it asks.
+      if [ ! -e ${marker} ] && { [ -e ${stateDir}/failed ] || ! allowed; }; then
         echo
         echo "Claude will now ask to trust ${workDir} and to enable Remote Control."
-        echo "Say yes to both. Once it says Connected, press Ctrl+C to hand over to the service."
+        echo "Say yes to both. The service then takes over by itself. If Claude says Connected and"
+        echo "stays there, press Ctrl+C."
         echo
+        # Ends the server below once both are saved. The service can start from then on, even if
+        # this terminal goes away first.
+        pidfile="$XDG_RUNTIME_DIR/claude-remote-setup.pid"
+        (
+          until [ ! -e ${stateDir}/failed ] && allowed; do sleep 1; done
+          touch ${marker}
+          # Let it finish connecting, so that it also disconnects properly.
+          sleep 5
+          kill -INT "$(cat "$pidfile")"
+          sleep 15
+          kill -KILL "$(cat "$pidfile")"
+        ) 2>/dev/null &
+        watcher=$!
         # Ctrl+C should end claude, not this script.
         trap : INT
-        ${server}/bin/claude-remote-control || true
+        # shellcheck disable=SC2016
+        bash -c 'echo $$ >"$0"; exec ${server}/bin/claude-remote-control' "$pidfile" || true
         trap - INT
-        touch ${marker}
+        kill "$watcher" 2>/dev/null || true
+        # A killed server can leave the terminal without echo.
+        stty sane 2>/dev/null || true
       fi
+      touch ${marker}
 
+      echo
       echo "Starting the service..."
       systemctl --user daemon-reload
       systemctl --user restart ${unit}
-      # Without trust or a sign-in, the server exits within a few seconds.
+      # Without trust or a sign-in, the server exits within a few seconds, and systemd tries again.
       sleep 15
-      if ! systemctl --user is-active --quiet ${unit}; then
+      if ! systemctl --user is-active --quiet ${unit} \
+        || [ "$(systemctl --user show --property=NRestarts --value ${unit})" != 0 ]; then
         journalctl --user -u ${unit} -n 20 --no-pager || true
         systemctl --user stop ${unit}
         rm -f ${marker}
-        echo "Remote Control did not stay up, so the service is off. Run this again to retry." >&2
+        touch ${stateDir}/failed
+        echo
+        echo "NOT RUNNING: Remote Control did not stay up, so the service is off. The lines above say why. Run this again to retry." >&2
         exit 1
       fi
-      echo "Done. eris is now available at https://claude.ai/code and in the Claude app."
+      rm -f ${stateDir}/failed
+      echo "RUNNING: eris is available at https://claude.ai/code and in the Claude app, and comes back by"
+      echo "itself after a restart. You can close this terminal."
     '';
   };
 in
