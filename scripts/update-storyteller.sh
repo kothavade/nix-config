@@ -3,7 +3,7 @@
 #
 #   check-key        Fail early if the fork wouldn't take a push.
 #   prepare [merge]  Find the commit to deploy, and leave it as `candidate` in ./storyteller. With
-#                    `merge`, that is the fork's branch plus everything new on upstream's main.
+#                    `merge`, that is the fork's branch plus upstream's newest official release.
 #   publish          Push `candidate` to the fork and lock it here. Runs only once it has been built.
 set -euo pipefail
 
@@ -55,15 +55,19 @@ clone() {
   git clone --quiet --single-branch --branch "$branch" "$fork" "$src"
   in_src remote add upstream "$upstream"
   in_src fetch --quiet --tags upstream main
+  # Official releases are tagged like web-v3.0.1. Anything after that is a beta, nightly, and so on.
+  release=$(in_src tag --list 'web-v*' --sort=-version:refname |
+    grep -xE 'web-v[0-9]+(\.[0-9]+)+' | sed -n 1p)
+  echo "Upstream's newest official release is $release"
   in_src switch --quiet --create candidate
 }
 
 content() { in_src hash-object -- "$1" 2>/dev/null || echo deleted; }
 
 merge() {
-  if ! in_src merge-base --is-ancestor upstream/main HEAD; then
+  if ! in_src merge-base --is-ancestor "$release" HEAD; then
     # Conflicts are reported below, unless the fix resolves them.
-    in_src -c user.name=x -c user.email=x@localhost merge --no-commit --no-ff upstream/main || true
+    in_src -c user.name=x -c user.email=x@localhost merge --no-commit --no-ff "$release" || true
   fi
   local file conflicts=() unresolved=()
   local -A before=()
@@ -83,18 +87,18 @@ merge() {
       .gitlab-ci.yml | .gitlab/* | applications/docs/*)
         # Not worth stopping for: the packages don't contain these, and the fork doesn't use them.
         echo "Taking upstream's $file"
-        in_src restore --source upstream/main --staged --worktree -- "$file" 2>/dev/null ||
+        in_src restore --source "$release" --staged --worktree -- "$file" 2>/dev/null ||
           in_src rm --quiet --force --ignore-unmatch -- "$file"
         ;;
       *) unresolved+=("$file") ;;
     esac
   done
   if [ "${#unresolved[@]}" -gt 0 ]; then
-    fail "Storyteller merge conflict" "Upstream's main conflicts with $branch in: ${unresolved[*]}. Nothing was changed or deployed. README.md, \"Storyteller\", says how to resolve it."
+    fail "Storyteller merge conflict" "$release conflicts with $branch in: ${unresolved[*]}. Nothing was changed or deployed. README.md, \"Storyteller\", says how to resolve it."
   fi
   in_src add --all
   if [ -f "$(in_src rev-parse --path-format=absolute --git-path MERGE_HEAD)" ]; then
-    commit -m "Merge upstream main ($(in_src rev-parse --short upstream/main)) into $branch"
+    commit -m "Merge $release into $branch"
   elif ! in_src diff --cached --quiet; then
     commit -m "Fix the Nix build"
   fi

@@ -80,7 +80,7 @@ Eris runs the server and eos the transcription worker, both from the `nix-native
 [our fork](https://gitlab.com/kothavade/storyteller/-/tree/nix-native). Every day
 `.github/workflows/update-storyteller.yml`
 
-1. merges upstream's `main` into it and updates the Nix hashes,
+1. looks for a new official release upstream, merges it and updates the Nix hashes,
 2. builds the server on ARM Linux and the worker on Apple silicon, and starts both in a NixOS test,
 3. pushes the result to `nix-native`, and locks it here, which deploys it.
 
@@ -88,6 +88,9 @@ It stops at the first step that fails, and the machines stay on the version they
 mails about it, and the error in the run says what broke. It merges rather than rebases because the
 revisions in older `flake.lock`s have to stay on the branch. Where a conflict is only in upstream's
 docs or GitLab CI, which don't affect the packages, it takes upstream's version.
+
+Official releases are the tags like `web-v3.0.1`, planned for the 1st and 15th of each month. Betas,
+nightlies and whatever else is on upstream's `main` are left out.
 
 **To fix a conflict or a broken build**, commit `scripts/storyteller-fix.sh` and run the workflow
 again. It runs in the fork's working tree after the merge, before the hashes are updated, and has to

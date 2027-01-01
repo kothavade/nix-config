@@ -1,4 +1,5 @@
-# Keeps the nix-native fork of Storyteller in sync with upstream, and deploys it once it builds.
+# Brings upstream's official releases into the nix-native fork of Storyteller, and deploys them once
+# they build.
 # See "Storyteller" in the README. Off main, or with dry_run, it only merges and builds.
 name: update Storyteller
 
@@ -42,7 +43,7 @@ jobs:
 
       - uses: cachix/install-nix-action@v31
 
-      - name: Merge upstream's main and update the Nix hashes
+      - name: Merge upstream's newest release and update the Nix hashes
         id: prepare
         env:
           HAS_KEY: ${{ secrets.STORYTELLER_FORK_KEY != '' }}
@@ -99,7 +100,6 @@ jobs:
         run: |
           git clone --quiet --single-branch --branch nix-native https://gitlab.com/kothavade/storyteller.git src
           if [ -f storyteller.bundle ]; then
-            git -C src fetch --quiet https://gitlab.com/storyteller-platform/storyteller.git main
             git -C src fetch --quiet ../storyteller.bundle candidate
             git -C src checkout --quiet FETCH_HEAD
           fi
