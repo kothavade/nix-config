@@ -82,7 +82,8 @@ Eris runs the server and eos the transcription worker, both from the `nix-native
 
 It stops at the first step that fails, and the machines stay on the version they have. GitHub
 mails about it, and the error in the run says what broke. It merges rather than rebases because the
-revisions in older `flake.lock`s have to stay on the branch.
+revisions in older `flake.lock`s have to stay on the branch. Where a conflict is only in upstream's
+docs or GitLab CI, which don't affect the packages, it takes upstream's version.
 
 **To fix a conflict or a broken build**, commit `scripts/storyteller-fix.sh` and run the workflow
 again. It runs in the fork's working tree after the merge, before the hashes are updated, and has to

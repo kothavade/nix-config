@@ -58,25 +58,41 @@ clone() {
   in_src switch --quiet --create candidate
 }
 
+content() { in_src hash-object -- "$1" 2>/dev/null || echo deleted; }
+
 merge() {
   if ! in_src merge-base --is-ancestor upstream/main HEAD; then
     # Conflicts are reported below, unless the fix resolves them.
     in_src -c user.name=x -c user.email=x@localhost merge --no-commit --no-ff upstream/main || true
   fi
-  local conflicts
-  conflicts=$(in_src diff --name-only --diff-filter=U | paste -sd' ')
+  local file conflicts=() unresolved=()
+  local -A before=()
+  mapfile -t conflicts < <(in_src diff --name-only --diff-filter=U)
+  for file in "${conflicts[@]}"; do before[$file]=$(content "$file"); done
   if [ -f "$root/$fix" ]; then
     echo "Applying $fix"
     (cd "$src" && bash "$root/$fix") || fail "Storyteller fix failed" "$fix exited with an error."
-    in_src add --all
-    if [ -n "$conflicts" ]; then
-      # shellcheck disable=SC2086 # One path per word.
-      conflicts=$(in_src grep --cached -lE '^(<<<<<<<|>>>>>>>) ' -- $conflicts | paste -sd' ') || true
+  fi
+  for file in "${conflicts[@]}"; do
+    # Resolved by the fix if it changed the file and left no conflict markers.
+    if [ "$(content "$file")" != "${before[$file]}" ] &&
+      ! grep -qsE '^(<<<<<<<|>>>>>>>) ' "$src/$file"; then
+      continue
     fi
+    case $file in
+      .gitlab-ci.yml | .gitlab/* | applications/docs/*)
+        # Not worth stopping for: the packages don't contain these, and the fork doesn't use them.
+        echo "Taking upstream's $file"
+        in_src restore --source upstream/main --staged --worktree -- "$file" 2>/dev/null ||
+          in_src rm --quiet --force --ignore-unmatch -- "$file"
+        ;;
+      *) unresolved+=("$file") ;;
+    esac
+  done
+  if [ "${#unresolved[@]}" -gt 0 ]; then
+    fail "Storyteller merge conflict" "Upstream's main conflicts with $branch in: ${unresolved[*]}. Nothing was changed or deployed. README.md, \"Storyteller\", says how to resolve it."
   fi
-  if [ -n "$conflicts" ]; then
-    fail "Storyteller merge conflict" "Upstream's main conflicts with $branch in: $conflicts. Nothing was changed or deployed. README.md, \"Storyteller\", says how to resolve it."
-  fi
+  in_src add --all
   if [ -f "$(in_src rev-parse --path-format=absolute --git-path MERGE_HEAD)" ]; then
     commit -m "Merge upstream main ($(in_src rev-parse --short upstream/main)) into $branch"
   elif ! in_src diff --cached --quiet; then
