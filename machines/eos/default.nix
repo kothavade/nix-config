@@ -13,7 +13,11 @@ _: {
     "tailscaled"
   ];
 
-  homebrew.casks = [ "middleclick" ];
+  homebrew.casks = [
+    "middleclick"
+    # Controls this Mac from an iPhone. The full name is what taps and trusts it.
+    "saffsanity/sill/sill"
+  ];
 
   # Open-source tailscaled (not the GUI app), since only it can act as a Tailscale SSH server.
   # After the first switch: sudo tailscale up --ssh --advertise-exit-node
