@@ -13,7 +13,7 @@
     "storyteller.service"
     "storyteller-serve.service"
     "cloudflared-storyteller.service"
-    "podman-email-mcp.service"
+    "email-mcp.service"
     "tailscaled.service"
   ];
 
