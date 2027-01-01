@@ -318,10 +318,10 @@
         "nixpkgs": "nixpkgs_5"
       },
       "locked": {
-        "lastModified": 1798515000,
-        "narHash": "sha256-9crZW3zXPy4O7vKu2HkKO5SOsu8YP2vIJZcxHw24dW8=",
+        "lastModified": 1798778632,
+        "narHash": "sha256-DB3zuy7SFx0WHkyxEGQtij4PXpFhmapd7CVKM0bncR8=",
         "ref": "nix-native",
-        "rev": "324a8ff23d5a848e29bfe2fa886d60ec6c645e4a",
+        "rev": "6750fc0e57e11010047843fdfb8549f0eac39a84",
         "shallow": true,
         "submodules": true,
         "type": "git",
